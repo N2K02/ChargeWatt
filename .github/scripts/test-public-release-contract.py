@@ -36,8 +36,28 @@ class PublicReleaseContract(unittest.TestCase):
         )
         self.assertNotIn('pull_request_target', build)
         self.assertIn(
-            "github.event_name != 'pull_request' || "
-            "github.event.pull_request.head.repo.full_name == github.repository",
+            "github.actor != 'dependabot[bot]' && "
+            "(github.event_name != 'pull_request' || "
+            "(github.event.pull_request.head.repo.full_name == github.repository && "
+            "github.event.pull_request.user.login != 'dependabot[bot]'))",
+            ' '.join(build.split()),
+        )
+        self.assertRegex(build, r'(?m)^    permissions:\n      contents: write$')
+
+    def test_dependency_validation_does_not_publish_or_sign(self):
+        validation = (ROOT / '.github/workflows/validate-pr.yml').read_text()
+        self.assertRegex(validation, r'(?m)^permissions:\n  contents: read\n  packages: read$')
+        self.assertIn("persist-credentials: false", validation)
+        self.assertIn("testDebugUnitTest", validation)
+        self.assertRegex(validation, r'assemble(?:Debug|Release)')
+        self.assertNotIn("SIGNING_", validation)
+        self.assertNotIn("gh release", validation)
+
+    def test_maintenance_candidate_does_not_publish_experimental_release(self):
+        build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn(
+            "- name: Publish stable or experimental APK\n"
+            "        if: github.event_name != 'pull_request' || github.head_ref != 'experimental-dependency-validation-dec-2026'",
             build,
         )
 
