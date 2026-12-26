@@ -26,7 +26,13 @@ def nodes():
         adb("shell", "uiautomator", "dump", "/sdcard/tour.xml", check=False)
         raw = adb("exec-out", "cat", "/sdcard/tour.xml", check=False)
         try:
-            return list(ET.fromstring(raw[raw.index("<?xml"):]).iter("node"))
+            found = list(ET.fromstring(raw[raw.index("<?xml"):]).iter("node"))
+            # A slow emulator can stall its own launcher. The app under test gets no such pass.
+            stalled = ("Pixel Launcher isn't", "System UI isn't", "Process system isn't")
+            if any(n.get("text", "").startswith(stalled) for n in found):
+                tap(next(n for n in found if n.get("text") == "Wait"))
+                continue
+            return found
         except (ValueError, ET.ParseError):
             time.sleep(1)
     return []
