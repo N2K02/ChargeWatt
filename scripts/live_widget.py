@@ -14,7 +14,9 @@ def labels():
 
 def fail(reason):
     print("  shows:", " | ".join(labels()))
-    print(ui.adb("logcat", "-d", "-v", "brief", "-t", "300", check=False)[-9000:])
+    log = ui.adb("logcat", "-d", "-v", "brief", "-t", "3000", check=False).splitlines()
+    print("\n".join(l[:240] for l in log if any(k in l.lower() for k in ("widget", "launcher", "chargewatt"))
+                    and "AccessibilityNode" not in l)[-9000:])
     raise SystemExit(f"::error::Live widget test: {reason}")
 
 
@@ -46,13 +48,18 @@ def used(seconds):
 
 temperature(310)
 ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
-button = ui.wait_for("Add widget")
-if button is None:
-    fail("the app did not offer the widget")
-ui.tap(button)
-confirm = ui.wait_for("Add to home screen")
-if confirm is None:
-    confirm = ui.wait_for("Add automatically", 3)
+time.sleep(5)  # The warm battery notice from the page walk leaves first and moves the button.
+confirm = None
+for _ in range(3):
+    button = ui.wait_for("Add widget")
+    if button is None:
+        fail("the app did not offer the widget")
+    ui.tap(button)
+    for label in ("Add to home screen", "Add to Home screen", "Add automatically"):
+        if confirm is None:
+            confirm = ui.wait_for(label, 3)
+    if confirm is not None:
+        break
 if confirm is None:
     fail("the launcher did not ask to place the widget")
 ui.tap(confirm)
