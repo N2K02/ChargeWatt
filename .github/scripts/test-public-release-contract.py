@@ -53,13 +53,10 @@ class PublicReleaseContract(unittest.TestCase):
         self.assertNotIn("SIGNING_", validation)
         self.assertNotIn("gh release", validation)
 
-    def test_maintenance_candidate_does_not_publish_experimental_release(self):
+    def test_every_maintainer_pr_publishes_its_experimental_apk(self):
         build = (ROOT / '.github/workflows/build.yml').read_text()
-        self.assertIn(
-            "- name: Publish stable or experimental APK\n"
-            "        if: github.event_name != 'pull_request' || github.head_ref != 'experimental-dependency-validation-dec-2026'",
-            build,
-        )
+        self.assertIn("- name: Publish stable or experimental APK\n        env:", build)
+        self.assertNotIn("github.head_ref !=", build)
 
     def test_both_channels_keep_real_version_metadata(self):
         workflows = [p.read_text() for p in (ROOT / '.github/workflows').glob('*.yml')]

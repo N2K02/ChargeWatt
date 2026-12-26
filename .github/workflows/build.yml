@@ -170,7 +170,6 @@ jobs:
           path: "${{ env.APK_NAME }}.apk"
           if-no-files-found: error
       - name: Publish stable or experimental APK
-        if: github.event_name != 'pull_request' || github.head_ref != 'experimental-dependency-validation-dec-2026'
         env:
           GH_TOKEN: "${{ github.token }}"
           PR_NUMBER: "${{ github.event.pull_request.number }}"

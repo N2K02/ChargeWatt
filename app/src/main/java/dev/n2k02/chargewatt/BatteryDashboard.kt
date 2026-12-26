@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.Recycling
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -175,6 +176,11 @@ internal fun ChargeWattHero(reading: BatteryReading?, unit: String, modifier: Mo
                     Text(reading?.voltageText ?: "— V",
                         style = MaterialTheme.typography.titleMedium,
                         color = ChargeWattPalette.Voltage)
+                    reading?.timeToFullText?.let {
+                        Text(it, style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -263,8 +269,8 @@ internal fun HomeDashboard(
         }
     }
     Text(
-        "Foreground refresh every " + interval +
-            "s while the app is active or Android allows background polling. No notification; charging events and periodic work provide fallback.",
+        "Updates every " + (if (interval == 1) "second" else "$interval seconds") +
+            ". The widget pauses while the screen is off.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
@@ -316,6 +322,9 @@ internal fun BatteryDetailsDashboard(reading: BatteryReading?, unit: String) {
         Column {
             InfoRow("Battery level", reading?.levelText ?: "—%",
                 Icons.Rounded.BatteryFull, ChargeWattPalette.Charging)
+            HorizontalDividerForBattery()
+            InfoRow("Time to full", reading?.timeToFullValue ?: "Unavailable",
+                Icons.Rounded.Schedule, ChargeWattPalette.Discharging)
             HorizontalDividerForBattery()
             InfoRow("Power source", reading?.powerSourceText ?: "Unavailable",
                 Icons.Rounded.Power, ChargeWattPalette.Voltage)

@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,12 +21,16 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Foreground battery sampling for installed widgets only.
- * The saved 1–10 second interval drives each sample/update cycle; Android still
+ * The saved 1–10 second interval drives each sample/update cycle while the screen
+ * is on. Nobody can see a widget on a dark screen, so sampling pauses there. Android
  * controls scheduling during deep idle and may stop any service.
  */
 class WidgetPollingService : Service() {
@@ -33,12 +38,14 @@ class WidgetPollingService : Service() {
     private var polling: Job? = null
     private var pendingPowerRefresh: Job? = null
     private val sourceTracker = WidgetPowerStateTracker()
+    private val screen = WidgetScreenGate()
     private var receiverRegistered = false
 
     // Unlike a manifest receiver, a dynamically registered receiver receives
     // ACTION_BATTERY_CHANGED while this process/service is alive.
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            screen.onAction(intent.action)
             if (WidgetRunState.isPaused(applicationContext)) return
             when (intent.action) {
                 Intent.ACTION_BATTERY_CHANGED -> {
@@ -66,6 +73,8 @@ class WidgetPollingService : Service() {
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
         }
         try {
             if (Build.VERSION.SDK_INT >= 33) {
@@ -75,6 +84,8 @@ class WidgetPollingService : Service() {
                 registerReceiver(batteryReceiver, filter)
             }
             receiverRegistered = true
+            // Without the receiver nothing could report the screen turning on again.
+            screen.set(getSystemService(PowerManager::class.java)?.isInteractive != false)
         } catch (error: RuntimeException) {
             Log.w(TAG, "Live battery receiver registration failed", error)
         }
@@ -164,6 +175,7 @@ class WidgetPollingService : Service() {
         if (polling?.isActive != true) {
             polling = scope.launch {
                 while (isActive) {
+                    val woke = screen.awaitOn()
                     if (WidgetRunState.isPaused(applicationContext) ||
                         WidgetUpdater.widgetIds(applicationContext).isEmpty()) {
                         stopSelf()
@@ -172,12 +184,13 @@ class WidgetPollingService : Service() {
                     // Activity already polls while resumed; avoid duplicate work.
                     if (!WidgetPollingActivityState.resumed) {
                         try {
-                            WidgetUpdater.refresh(applicationContext)
+                            if (woke) BatterySampler.clear()
+                            WidgetUpdater.refresh(applicationContext, force = woke)
                         } catch (error: Exception) {
                             Log.w(TAG, "Background widget sample failed", error)
                         }
                     }
-                    delay(ChargeWattSettings.interval(applicationContext) * 1000L)
+                    screen.sleep(ChargeWattSettings.interval(applicationContext) * 1000L)
                 }
             }
         }
@@ -237,6 +250,29 @@ internal class WidgetPowerStateTracker {
         lastStatus = status
         lastPlugged = plugged
         return true
+    }
+}
+
+/** Holds the sampling loop while the display is off and releases it the moment it turns on. */
+internal class WidgetScreenGate(initiallyOn: Boolean = true) {
+    private val on = MutableStateFlow(initiallyOn)
+
+    fun set(value: Boolean) { on.value = value }
+    fun onAction(action: String?) {
+        when (action) {
+            Intent.ACTION_SCREEN_ON -> set(true)
+            Intent.ACTION_SCREEN_OFF -> set(false)
+        }
+    }
+    /** Returns true when the caller actually had to wait, so its next reading must be fresh. */
+    suspend fun awaitOn(): Boolean {
+        if (on.value) return false
+        on.first { it }
+        return true
+    }
+    /** Waits one interval, ending early when the screen turns off. */
+    suspend fun sleep(ms: Long) {
+        withTimeoutOrNull(ms) { on.first { !it } }
     }
 }
 
