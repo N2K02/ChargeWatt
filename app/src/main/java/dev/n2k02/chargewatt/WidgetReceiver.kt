@@ -197,13 +197,12 @@ object WidgetUpdater {
      * Partial updates contain text/color actions only, no bitmap or icon allocations.
      * A full replacement every 60 seconds caps cached RemoteViews action growth.
      */
-    @Synchronized fun refresh(context: Context, reading: BatteryReading? = null, force: Boolean = false) {
-        if (WidgetRunState.isPaused(context)) return
+    @Synchronized fun refresh(context: Context, reading: BatteryReading? = null, force: Boolean = false): BatteryReading? {
+        if (WidgetRunState.isPaused(context)) return null
         val ids = widgetIds(context)
-        if (ids.isEmpty()) return // No installed widget: no battery-system call.
+        if (ids.isEmpty()) return null // No installed widget: no battery-system call.
         val value = reading ?: BatterySampler.read(context, freshSnapshot = force)
         val unit = ChargeWattSettings.unit(context)
-        if (ids.isEmpty()) return
         val theme = ChargeWattSettings.theme(context)
         val showBorder = ChargeWattSettings.showBorder(context)
         val styleKey = "$theme|border=$showBorder"
@@ -222,7 +221,7 @@ object WidgetUpdater {
             fingerprints[id] = fingerprint
             themes[id] = styleKey
         }
-        if (full.isEmpty() && partial.isEmpty()) return
+        if (full.isEmpty() && partial.isEmpty()) return value
         val layout = when (theme) {
             "transparent" -> R.layout.widget_transparent
             "compact" -> R.layout.widget_compact
@@ -281,5 +280,6 @@ object WidgetUpdater {
         val manager = AppWidgetManager.getInstance(context)
         if (full.isNotEmpty()) manager.updateAppWidget(full.toIntArray(), views)
         if (partial.isNotEmpty()) manager.partiallyUpdateAppWidget(partial.toIntArray(), views)
+        return value
     }
 }

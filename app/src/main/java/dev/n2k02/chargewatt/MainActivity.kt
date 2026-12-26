@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Settings
@@ -52,10 +53,13 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     companion object { private const val TAG = "ChargeWattStartup" }
     private val latest = mutableStateOf<BatteryReading?>(null)
+    private val insight = mutableStateOf<String?>(null)
+    private val pace = RefreshPace()
     private var batteryReceiverRegistered = false
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -114,6 +118,7 @@ class MainActivity : ComponentActivity() {
               N2K02Theme {
                 ChargeWattScreen(
                 reading = latest.value,
+                insight = insight.value,
                 onRefresh = {
                     try {
                         WidgetUpdater.refresh(this, force = true)
@@ -156,10 +161,11 @@ class MainActivity : ComponentActivity() {
                     // Battery current is queried off the UI thread; battery state
                     // and voltage are cached from a single dynamic broadcast receiver.
                     val reading = withContext(Dispatchers.IO) {
-                        val sample = BatterySampler.read(applicationContext)
+                        val sample = BatterySampler.read(applicationContext, includeChargeTime = true)
                         // RemoteViews IPC + event-only persistence must not block
                         // Compose/main thread at the 1-second default cadence.
                         WidgetUpdater.refresh(applicationContext, sample)
+                        insight.value = insightFor(sample, ChargeInsights.observe(applicationContext, sample))
                         sample
                     }
                     if (latest.value?.sameContent(reading) != true) latest.value = reading
@@ -175,7 +181,9 @@ class MainActivity : ComponentActivity() {
                             previousFailure = failure
                         }
                     }
-                    delay(ChargeWattSettings.interval(this@MainActivity) * 1000L)
+                    delay(pace.next(ChargeWattSettings.interval(this@MainActivity),
+                        ChargeWattSettings.automaticRefresh(this@MainActivity),
+                        ChargeInsights.batterySaver(this@MainActivity), latest.value) * 1000L)
                 }
             }
         }
@@ -185,6 +193,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ChargeWattScreen(
     reading: BatteryReading?,
+    insight: String?,
     onRefresh: () -> Unit,
     onQuit: () -> Unit,
 ) {
@@ -194,6 +203,7 @@ private fun ChargeWattScreen(
         page = if (page == "Settings") "Home" else "Settings"
     }
     var interval by remember { mutableIntStateOf(ChargeWattSettings.interval(context)) }
+    var automatic by remember { mutableStateOf(ChargeWattSettings.automaticRefresh(context)) }
     var theme by remember { mutableStateOf(ChargeWattSettings.theme(context)) }
     var unit by remember { mutableStateOf(ChargeWattSettings.unit(context)) }
     var startOnBoot by remember { mutableStateOf(ChargeWattSettings.startOnBoot(context)) }
@@ -225,6 +235,7 @@ private fun ChargeWattScreen(
                                     "Settings" -> Icons.Default.Settings
                                     "Widget" -> Icons.Default.Tune
                                     "Details" -> Icons.Default.Info
+                                    "Startup" -> Icons.Default.RestartAlt
                                     "Updates" -> Icons.Default.SystemUpdate
                                     else -> Icons.Default.Home
                                 },
@@ -235,6 +246,7 @@ private fun ChargeWattScreen(
                                 when (page) {
                                     "Widget" -> "Widget display"
                                     "Details" -> "Battery details"
+                                    "Startup" -> "Start on boot"
                                     "Updates" -> "About & updates"
                                     else -> page
                                 },
@@ -302,22 +314,16 @@ private fun ChargeWattScreen(
                 when (page) {
                     "Home" -> {
                         HomeDashboard(reading = reading, unit = unit,
-                            interval = interval, onDetails = { page = "Details" })
+                            interval = interval, automatic = automatic, insight = insight, onDetails = { page = "Details" })
                     }
                     "Settings" -> {
-                        Text(
-                            "Widget and battery settings",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 12.dp)
-                        )
                         SettingsMenuRow(
                             "Widget display", "Theme, border, power units and refresh interval",
                             Icons.Default.Tune
                         ) { page = "Widget" }
                         SettingsMenuRow(
                             "Start on boot", if (startOnBoot) "Widget service starts after phone restart" else "Start the widget service manually after restart",
-                            Icons.Default.BatteryChargingFull,
+                            Icons.Default.RestartAlt,
                         ) { page = "Startup" }
                         SettingsMenuRow(
                             "Battery details", "Current, voltage, health and cycle count",
@@ -331,7 +337,6 @@ private fun ChargeWattScreen(
                         ) { page = "Updates" }
                     }
                     "Widget" -> {
-                        SectionLabel("Widget • 1×1")
                         ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Appearance", style = MaterialTheme.typography.titleMedium)
@@ -364,7 +369,6 @@ private fun ChargeWattScreen(
                                     }
                                 )
                                 HorizontalDivider()
-                                HorizontalDivider()
                                 Text("Primary speed unit", style = MaterialTheme.typography.titleMedium)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(selected = unit == "W", onClick = {
@@ -380,7 +384,7 @@ private fun ChargeWattScreen(
                                 Slider(
                                     value = interval.toFloat(),
                                     onValueChange = {
-                                        interval = it.toInt().coerceIn(1, 10)
+                                        interval = BatteryMath.refreshSeconds(it.roundToInt())
                                         ChargeWattSettings.setInterval(context, interval)
                                     },
                                     valueRange = 1f..10f, steps = 8
@@ -389,19 +393,28 @@ private fun ChargeWattScreen(
                                     Text("1 sec", style = MaterialTheme.typography.labelSmall)
                                     Text("10 sec", style = MaterialTheme.typography.labelSmall)
                                 }
+                                ListItem(
+                                    headlineContent = { Text("Automatic refresh") },
+                                    supportingContent = { Text("Slows down to save battery when readings are steady or battery saver is on") },
+                                    trailingContent = {
+                                        Switch(checked = automatic, onCheckedChange = { enabled ->
+                                            automatic = enabled
+                                            ChargeWattSettings.setAutomaticRefresh(context, enabled)
+                                        })
+                                    }
+                                )
                                 Text(
-                                    "The widget samples every saved 1–10 seconds while its foreground service is active. Android requires an ongoing service notification; system idle policies can still delay work.",
+                                    "Updates pause while the screen is off and resume as soon as it turns on. Android can still delay an update to save power.",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
                     }
                     "Startup" -> {
-                        SectionLabel("Startup")
                         ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                             ListItem(
                                 headlineContent = { Text("Start on boot") },
-                                supportingContent = { Text("Automatically resume widget sampling after your phone restarts. A ChargeWatt widget must be installed.") },
+                                supportingContent = { Text("Resume widget updates after your phone restarts. Needs a chargeWatt widget on the Home screen.") },
                                 leadingContent = { Icon(Icons.Default.BatteryChargingFull, contentDescription = null) },
                                 trailingContent = { Switch(checked = startOnBoot, onCheckedChange = { startOnBoot = it; ChargeWattSettings.setStartOnBoot(context, it) }) },
                             )
@@ -423,10 +436,6 @@ private fun ChargeWattScreen(
         }
 }
 
-@Composable
-private fun SectionLabel(value: String) {
-    Text(value, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-}
 @Composable
 private fun SettingsMenuRow(
     title: String, subtitle: String,

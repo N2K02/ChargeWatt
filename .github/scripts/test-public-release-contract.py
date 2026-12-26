@@ -36,10 +36,33 @@ class PublicReleaseContract(unittest.TestCase):
         )
         self.assertNotIn('pull_request_target', build)
         self.assertIn(
-            "github.event_name != 'pull_request' || "
-            "github.event.pull_request.head.repo.full_name == github.repository",
-            build,
+            "github.actor != 'dependabot[bot]' && "
+            "(github.event_name != 'pull_request' || "
+            "(github.event.pull_request.head.repo.full_name == github.repository && "
+            "github.event.pull_request.user.login != 'dependabot[bot]'))",
+            ' '.join(build.split()),
         )
+        self.assertRegex(build, r'(?m)^    permissions:\n      contents: write$')
+
+    def test_dependency_validation_does_not_publish_or_sign(self):
+        validation = (ROOT / '.github/workflows/validate-pr.yml').read_text()
+        self.assertRegex(validation, r'(?m)^permissions:\n  contents: read\n  packages: read$')
+        self.assertIn("persist-credentials: false", validation)
+        self.assertIn("testDebugUnitTest", validation)
+        self.assertRegex(validation, r'assemble(?:Debug|Release)')
+        self.assertNotIn("SIGNING_", validation)
+        self.assertNotIn("gh release", validation)
+
+    def test_every_maintainer_pr_publishes_its_experimental_apk(self):
+        build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn("- name: Publish stable or experimental APK\n        env:", build)
+        self.assertNotIn("github.head_ref !=", build)
+
+    def test_the_minified_release_is_started_before_anything_is_published(self):
+        build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn('script: bash scripts/verify_startup_emulator.sh', build)
+        self.assertLess(build.index('scripts/verify_startup_emulator.sh'), build.index('Publish '))
+        self.assertIn('ui_tour.py', (ROOT / 'scripts/verify_startup_emulator.sh').read_text())
 
     def test_both_channels_keep_real_version_metadata(self):
         workflows = [p.read_text() for p in (ROOT / '.github/workflows').glob('*.yml')]

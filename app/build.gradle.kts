@@ -33,8 +33,8 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 dependencies {
-    implementation("dev.n2k02:theme:0.1.15")
-    implementation("dev.n2k02:updater:0.1.39")
+    implementation("dev.n2k02:theme:0.1.18")
+    implementation("dev.n2k02:updater:0.1.45")
     implementation("androidx.compose.material3:material3:1.6.0-alpha01")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.11.0")
@@ -48,8 +48,8 @@ tasks.register("verifySharedLibraries") {
     doLast {
         val modules = configurations.getByName("implementation").dependencies
             .filter { it.group == "dev.n2k02" }.associate { it.name to it.version }
-        check(modules["theme"] == "0.1.15" && modules["updater"] == "0.1.39") {
-            "Use pinned theme 0.1.15 and updater 0.1.39"
+        check(modules["theme"] == "0.1.18" && modules["updater"] == "0.1.45") {
+            "Use approved theme 0.1.18 and updater 0.1.45"
         }
     }
 }

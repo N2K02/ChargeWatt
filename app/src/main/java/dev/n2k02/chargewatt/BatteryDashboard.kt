@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -24,9 +25,11 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.Recycling
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -34,6 +37,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,10 +51,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** Static drawing only: no per-frame animations or additional battery reads. */
 internal object ChargeWattPalette {
@@ -175,6 +186,11 @@ internal fun ChargeWattHero(reading: BatteryReading?, unit: String, modifier: Mo
                     Text(reading?.voltageText ?: "— V",
                         style = MaterialTheme.typography.titleMedium,
                         color = ChargeWattPalette.Voltage)
+                    (reading?.timeToFullText ?: reading?.timeLeftText)?.let {
+                        Text(it, style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
@@ -226,9 +242,12 @@ private fun SectionTitle(title: String, icon: ImageVector, color: Color) {
 
 @Composable
 internal fun HomeDashboard(
-    reading: BatteryReading?, unit: String, interval: Int, onDetails: () -> Unit
+    reading: BatteryReading?, unit: String, interval: Int, automatic: Boolean, insight: String?,
+    onDetails: () -> Unit
 ) {
     ChargeWattHero(reading, unit)
+    insight?.let { InsightCard(it) }
+    AddWidgetCard()
     Spacer(Modifier.height(4.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MetricCard("Temperature", reading?.tempText ?: "— °C",
@@ -263,12 +282,60 @@ internal fun HomeDashboard(
         }
     }
     Text(
-        "Foreground refresh every " + interval +
-            "s while the app is active or Android allows background polling. No notification; charging events and periodic work provide fallback.",
+        "Updates every " + (if (interval == 1) "second" else "$interval seconds") +
+            (if (automatic) " while readings change, slower when they are steady." else ".") +
+            " The widget pauses while the screen is off.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
     )
+}
+
+/** The widget is the point of the app, so a phone without one gets a one-tap way to place it. */
+@Composable
+private fun AddWidgetCard() {
+    val context = LocalContext.current
+    var offer by remember { mutableStateOf(WidgetPinning.offered(context)) }
+    // The launcher reports a placed widget a moment after the app is back in front.
+    LaunchedEffect(Unit) {
+        while (offer) {
+            delay(1_000L)
+            withFrameNanos { } // Holds the loop while the app is not on screen.
+            offer = WidgetPinning.offered(context)
+        }
+    }
+    if (!offer) return
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, ChargeWattPalette.Charging.copy(alpha = .4f))
+    ) {
+        Row(Modifier.padding(start = 14.dp, top = 8.dp, end = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.Widgets, contentDescription = null,
+                tint = ChargeWattPalette.Charging, modifier = Modifier.size(22.dp))
+            Text("See these readings on your Home screen", style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f))
+            Button(onClick = { WidgetPinning.request(context) }) { Text("Add widget") }
+        }
+    }
+}
+
+@Composable
+private fun InsightCard(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, ChargeWattPalette.Discharging.copy(alpha = .4f))
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
+                tint = ChargeWattPalette.Discharging, modifier = Modifier.size(22.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        }
+    }
 }
 
 @Composable
@@ -317,6 +384,9 @@ internal fun BatteryDetailsDashboard(reading: BatteryReading?, unit: String) {
             InfoRow("Battery level", reading?.levelText ?: "—%",
                 Icons.Rounded.BatteryFull, ChargeWattPalette.Charging)
             HorizontalDividerForBattery()
+            InfoRow("Time to full", reading?.timeToFullValue ?: "Unavailable",
+                Icons.Rounded.Schedule, ChargeWattPalette.Discharging)
+            HorizontalDividerForBattery()
             InfoRow("Power source", reading?.powerSourceText ?: "Unavailable",
                 Icons.Rounded.Power, ChargeWattPalette.Voltage)
             HorizontalDividerForBattery()
@@ -328,7 +398,7 @@ internal fun BatteryDetailsDashboard(reading: BatteryReading?, unit: String) {
         }
     }
     Text(
-        "Device-reported battery-side measurements; not charger or wall-adapter input power.",
+        "Device-reported battery-side measurements; not charger or wall-adapter input power. chargeWatt learns your usual charging speed on this phone only.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 5.dp, vertical = 6.dp)

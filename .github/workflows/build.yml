@@ -11,8 +11,6 @@ on:
         description: "Stable version such as 1.0; leave empty to increment"
         required: false
         default: ""
-permissions:
-  contents: write
 concurrency:
   group: "${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || 'main' }}"
   cancel-in-progress: true
@@ -22,7 +20,13 @@ env:
   BUILD_COMMIT: ${{ github.sha }}
 jobs:
   build:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]'))
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -149,8 +153,17 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
+          profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/verify_startup_emulator.sh
+      - name: Keep the page screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-tour
+          retention-days: 7
+          path: ui-tour/
+          if-no-files-found: ignore
       - name: Preserve emulator crash log when startup fails
         if: failure()
         uses: actions/upload-artifact@v7

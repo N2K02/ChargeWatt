@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
+import android.os.Build
+import android.os.SystemClock
 import java.util.Locale
 import kotlin.math.abs
 
@@ -21,7 +23,20 @@ data class BatteryReading(
     val health: String,
     val cycleCount: Int?,
     val sampledAtMs: Long,
+    val timeToFullMs: Long? = null,
+    val timeLeftMs: Long? = null,
 ) {
+    /** Short label for the battery card; absent unless Android has an estimate. */
+    val timeToFullText: String? get() =
+        BatteryMath.duration(timeToFullMs.takeIf { mode == ChargeMode.CHARGING })?.let { "Full in $it" }
+    /** Android's own prediction from how this phone is used. */
+    val timeLeftText: String? get() =
+        BatteryMath.duration(timeLeftMs.takeIf { mode == ChargeMode.DISCHARGING })?.let { "About $it left" }
+    val timeToFullValue: String get() = when (mode) {
+        ChargeMode.CHARGING -> BatteryMath.duration(timeToFullMs) ?: "Calculating"
+        ChargeMode.FULL -> "Full"
+        else -> "Not charging"
+    }
     val signedWatts: String get() = BatteryMath.formatSigned(powerW, "W", 2)
     val signedCurrent: String get() = BatteryMath.formatSigned(currentMa, "mA", 0)
     val voltageText: String get() = voltageV?.let { "%.2f V".format(Locale.US, it) } ?: "— V"
@@ -61,6 +76,25 @@ data class BatteryReading(
 object BatteryMath {
     const val DEFAULT_REFRESH_SECONDS = 1
     fun refreshSeconds(requested: Int): Int = requested.coerceIn(1, 10)
+    /** Android's own estimate, rounded up to whole minutes; nothing is extrapolated here. */
+    fun duration(ms: Long?): String? {
+        if (ms == null || ms <= 0L) return null
+        val minutes = (ms + 59_999L) / 60_000L
+        return when {
+            minutes < 60 -> "$minutes min"
+            minutes % 60 == 0L -> "${minutes / 60} h"
+            else -> "${minutes / 60} h ${minutes % 60} min"
+        }
+    }
+    fun health(raw: Int?): String = when (raw) {
+        BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
+        BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheated"
+        BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
+        BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Overvoltage"
+        BatteryManager.BATTERY_HEALTH_COLD -> "Too cold"
+        BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "Failure"
+        else -> "Unknown"
+    }
     fun watts(currentMicroAmps: Int?, voltageMilliVolts: Int?): Double? {
         if (currentMicroAmps == null || voltageMilliVolts == null) return null
         if (currentMicroAmps == Int.MIN_VALUE || voltageMilliVolts <= 0) return null
@@ -97,6 +131,7 @@ object ChargeWattSettings {
     private const val KEY_THEME = "widget_theme"
     private const val KEY_BORDER = "widget_border"
     private const val KEY_UNIT = "primary_unit"
+    private const val KEY_AUTO_REFRESH = "automatic_refresh"
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     fun startOnBoot(context: Context): Boolean = prefs(context).getBoolean(KEY_START_ON_BOOT, true)
     fun setStartOnBoot(context: Context, value: Boolean) {
@@ -106,6 +141,10 @@ object ChargeWattSettings {
         BatteryMath.refreshSeconds(prefs(context).getInt(KEY_INTERVAL, BatteryMath.DEFAULT_REFRESH_SECONDS))
     fun setInterval(context: Context, value: Int) {
         prefs(context).edit().putInt(KEY_INTERVAL, BatteryMath.refreshSeconds(value)).apply()
+    }
+    fun automaticRefresh(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_REFRESH, true)
+    fun setAutomaticRefresh(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_REFRESH, value).apply()
     }
     fun theme(context: Context): String = prefs(context).getString(KEY_THEME, "dark") ?: "dark"
     fun setTheme(context: Context, value: String) {
@@ -147,6 +186,27 @@ object BatteryEventDiagnostics {
     }
 }
 
+/** The estimate moves slowly, so the 1 Hz dashboard asks Android for it at most every 15 s. */
+internal class ChargeTimeCache(private val maxAgeMs: Long = 15_000L,
+                               private val wanted: ChargeMode = ChargeMode.CHARGING) {
+    private var readAt: Long? = null
+    private var value: Long? = null
+
+    @Synchronized fun get(mode: ChargeMode, now: Long, read: () -> Long): Long? {
+        if (mode != wanted) {
+            readAt = null
+            value = null
+            return null
+        }
+        val last = readAt
+        if (last == null || now < last || now - last >= maxAgeMs) {
+            value = read().takeIf { it > 0L }
+            readAt = now
+        }
+        return value
+    }
+}
+
 object BatterySampler {
     // The resumed activity caches ACTION_BATTERY_CHANGED, avoiding 1Hz sticky
     // broadcast reads. Workers use a single sticky query when not in foreground.
@@ -162,7 +222,8 @@ object BatterySampler {
         val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1
         return BatteryEventDiagnostics.describe(status, plugged)
     }
-    fun read(context: Context, freshSnapshot: Boolean = false): BatteryReading {
+    fun read(context: Context, freshSnapshot: Boolean = false,
+             includeChargeTime: Boolean = false): BatteryReading {
         val battery = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         // A forced power-transition refresh must never reuse a potentially stale
         // foreground snapshot (e.g. immediately after USB is unplugged).
@@ -181,13 +242,8 @@ object BatterySampler {
         val ma = current?.div(1000.0)
         val c = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
             ?.takeUnless { it == Int.MIN_VALUE }?.div(10.0)
-        val health = when (intent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1)) {
-            BatteryManager.BATTERY_HEALTH_GOOD -> "Good"
-            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Overheated"
-            BatteryManager.BATTERY_HEALTH_DEAD -> "Dead"
-            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Overvoltage"
-            else -> "Unknown"
-        }
+        val health = BatteryMath.health(intent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1))
+        val mode = BatteryMath.mode(status, plugged)
         val cycles = intent?.getIntExtra("android.os.extra.CYCLE_COUNT", -1)?.takeIf { it >= 0 }
         return BatteryReading(
             level = level,
@@ -195,11 +251,33 @@ object BatterySampler {
             voltageV = mv?.div(1000.0),
             powerW = BatteryMath.watts(current, mv),
             temperatureC = c,
-            mode = BatteryMath.mode(status, plugged),
+            mode = mode,
             source = BatteryMath.source(plugged),
             health = health,
             cycleCount = cycles,
             sampledAtMs = System.currentTimeMillis(),
+            timeToFullMs = if (includeChargeTime) chargeTime(battery, mode) else null,
+            timeLeftMs = if (includeChargeTime) timeLeft(context, mode) else null,
         )
+    }
+
+    private val timeLeftCache = ChargeTimeCache(maxAgeMs = 60_000L, wanted = ChargeMode.DISCHARGING)
+    private fun timeLeft(context: Context, mode: ChargeMode): Long? =
+        timeLeftCache.get(mode, SystemClock.elapsedRealtime()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    context.getSystemService(android.os.PowerManager::class.java)
+                        ?.batteryDischargePrediction?.toMillis() ?: -1L
+                } catch (_: RuntimeException) { -1L }
+            } else -1L
+        }
+
+    private val chargeTimeCache = ChargeTimeCache()
+    private fun chargeTime(battery: BatteryManager, mode: ChargeMode): Long? {
+        return chargeTimeCache.get(mode, SystemClock.elapsedRealtime()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try { battery.computeChargeTimeRemaining() } catch (_: RuntimeException) { -1L }
+            } else -1L
+        }
     }
 }
