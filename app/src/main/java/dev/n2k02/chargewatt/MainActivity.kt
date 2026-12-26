@@ -58,6 +58,8 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     companion object { private const val TAG = "ChargeWattStartup" }
     private val latest = mutableStateOf<BatteryReading?>(null)
+    private val insight = mutableStateOf<String?>(null)
+    private val pace = RefreshPace()
     private var batteryReceiverRegistered = false
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -116,6 +118,7 @@ class MainActivity : ComponentActivity() {
               N2K02Theme {
                 ChargeWattScreen(
                 reading = latest.value,
+                insight = insight.value,
                 onRefresh = {
                     try {
                         WidgetUpdater.refresh(this, force = true)
@@ -162,6 +165,7 @@ class MainActivity : ComponentActivity() {
                         // RemoteViews IPC + event-only persistence must not block
                         // Compose/main thread at the 1-second default cadence.
                         WidgetUpdater.refresh(applicationContext, sample)
+                        insight.value = insightFor(sample, ChargeInsights.observe(applicationContext, sample))
                         sample
                     }
                     if (latest.value?.sameContent(reading) != true) latest.value = reading
@@ -177,7 +181,9 @@ class MainActivity : ComponentActivity() {
                             previousFailure = failure
                         }
                     }
-                    delay(ChargeWattSettings.interval(this@MainActivity) * 1000L)
+                    delay(pace.next(ChargeWattSettings.interval(this@MainActivity),
+                        ChargeWattSettings.automaticRefresh(this@MainActivity),
+                        ChargeInsights.batterySaver(this@MainActivity), latest.value) * 1000L)
                 }
             }
         }
@@ -187,6 +193,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ChargeWattScreen(
     reading: BatteryReading?,
+    insight: String?,
     onRefresh: () -> Unit,
     onQuit: () -> Unit,
 ) {
@@ -196,6 +203,7 @@ private fun ChargeWattScreen(
         page = if (page == "Settings") "Home" else "Settings"
     }
     var interval by remember { mutableIntStateOf(ChargeWattSettings.interval(context)) }
+    var automatic by remember { mutableStateOf(ChargeWattSettings.automaticRefresh(context)) }
     var theme by remember { mutableStateOf(ChargeWattSettings.theme(context)) }
     var unit by remember { mutableStateOf(ChargeWattSettings.unit(context)) }
     var startOnBoot by remember { mutableStateOf(ChargeWattSettings.startOnBoot(context)) }
@@ -306,7 +314,7 @@ private fun ChargeWattScreen(
                 when (page) {
                     "Home" -> {
                         HomeDashboard(reading = reading, unit = unit,
-                            interval = interval, onDetails = { page = "Details" })
+                            interval = interval, automatic = automatic, insight = insight, onDetails = { page = "Details" })
                     }
                     "Settings" -> {
                         SettingsMenuRow(
@@ -385,6 +393,16 @@ private fun ChargeWattScreen(
                                     Text("1 sec", style = MaterialTheme.typography.labelSmall)
                                     Text("10 sec", style = MaterialTheme.typography.labelSmall)
                                 }
+                                ListItem(
+                                    headlineContent = { Text("Automatic refresh") },
+                                    supportingContent = { Text("Slows down to save battery when readings are steady or battery saver is on") },
+                                    trailingContent = {
+                                        Switch(checked = automatic, onCheckedChange = { enabled ->
+                                            automatic = enabled
+                                            ChargeWattSettings.setAutomaticRefresh(context, enabled)
+                                        })
+                                    }
+                                )
                                 Text(
                                     "Updates pause while the screen is off and resume as soon as it turns on. Android can still delay an update to save power.",
                                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant

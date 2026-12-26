@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatteryFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -176,7 +177,7 @@ internal fun ChargeWattHero(reading: BatteryReading?, unit: String, modifier: Mo
                     Text(reading?.voltageText ?: "— V",
                         style = MaterialTheme.typography.titleMedium,
                         color = ChargeWattPalette.Voltage)
-                    reading?.timeToFullText?.let {
+                    (reading?.timeToFullText ?: reading?.timeLeftText)?.let {
                         Text(it, style = MaterialTheme.typography.labelLarge,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -232,9 +233,11 @@ private fun SectionTitle(title: String, icon: ImageVector, color: Color) {
 
 @Composable
 internal fun HomeDashboard(
-    reading: BatteryReading?, unit: String, interval: Int, onDetails: () -> Unit
+    reading: BatteryReading?, unit: String, interval: Int, automatic: Boolean, insight: String?,
+    onDetails: () -> Unit
 ) {
     ChargeWattHero(reading, unit)
+    insight?.let { InsightCard(it) }
     Spacer(Modifier.height(4.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MetricCard("Temperature", reading?.tempText ?: "— °C",
@@ -270,11 +273,28 @@ internal fun HomeDashboard(
     }
     Text(
         "Updates every " + (if (interval == 1) "second" else "$interval seconds") +
-            ". The widget pauses while the screen is off.",
+            (if (automatic) " while readings change, slower when they are steady." else ".") +
+            " The widget pauses while the screen is off.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
     )
+}
+
+@Composable
+private fun InsightCard(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, ChargeWattPalette.Discharging.copy(alpha = .4f))
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.AutoAwesome, contentDescription = null,
+                tint = ChargeWattPalette.Discharging, modifier = Modifier.size(22.dp))
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        }
+    }
 }
 
 @Composable
@@ -337,7 +357,7 @@ internal fun BatteryDetailsDashboard(reading: BatteryReading?, unit: String) {
         }
     }
     Text(
-        "Device-reported battery-side measurements; not charger or wall-adapter input power.",
+        "Device-reported battery-side measurements; not charger or wall-adapter input power. chargeWatt learns your usual charging speed on this phone only.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 5.dp, vertical = 6.dp)

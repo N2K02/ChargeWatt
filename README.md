@@ -10,6 +10,9 @@ chargeWatt is a minimal Android 1×1 home-screen charging and discharging widget
 - A sticky foreground service samples battery state for the installed widget at the saved interval and updates the widget from each sample.
 - Choose W or mA as the main value.
 - Home and Battery details show Android's own time-to-full estimate while charging (Android 9+).
+- Shows Android's own time-left prediction on battery (Android 12+).
+- Learns the usual charging power per charger type on the phone and says on Home when charging is slower than normal or the battery is warm. No network, no model download.
+- Automatic refresh (on by default, can be turned off): the saved interval is used while readings move, steady readings slow it to at most 5 seconds, and battery saver uses 10.
 - User-selectable refresh 1–10 seconds, default 1 second. Sampling pauses while the screen is off and refreshes the moment it turns on.
 - One consistent mRadio-style header above the status bar, Home, Settings (Widget display, Battery details, About & updates), and Quit. Settings uses compact icon-aligned ListItem rows; Android Back returns from each submenu.
 - No notification permission, wake locks, continuous animation, or network telemetry. Android requires the foreground service to provide an ongoing notification while the widget sampler is active.

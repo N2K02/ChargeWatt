@@ -39,6 +39,7 @@ class WidgetPollingService : Service() {
     private var pendingPowerRefresh: Job? = null
     private val sourceTracker = WidgetPowerStateTracker()
     private val screen = WidgetScreenGate()
+    private val pace = RefreshPace()
     private var receiverRegistered = false
 
     // Unlike a manifest receiver, a dynamically registered receiver receives
@@ -181,16 +182,20 @@ class WidgetPollingService : Service() {
                         stopSelf()
                         break
                     }
+                    var sample: BatteryReading? = null
                     // Activity already polls while resumed; avoid duplicate work.
                     if (!WidgetPollingActivityState.resumed) {
                         try {
                             if (woke) BatterySampler.clear()
-                            WidgetUpdater.refresh(applicationContext, force = woke)
+                            sample = WidgetUpdater.refresh(applicationContext, force = woke)
+                            sample?.let { ChargeInsights.observe(applicationContext, it) }
                         } catch (error: Exception) {
                             Log.w(TAG, "Background widget sample failed", error)
                         }
                     }
-                    screen.sleep(ChargeWattSettings.interval(applicationContext) * 1000L)
+                    val saved = ChargeWattSettings.interval(applicationContext)
+                    screen.sleep(pace.next(saved, ChargeWattSettings.automaticRefresh(applicationContext),
+                        ChargeInsights.batterySaver(applicationContext), sample) * 1000L)
                 }
             }
         }

@@ -24,10 +24,14 @@ data class BatteryReading(
     val cycleCount: Int?,
     val sampledAtMs: Long,
     val timeToFullMs: Long? = null,
+    val timeLeftMs: Long? = null,
 ) {
     /** Short label for the battery card; absent unless Android has an estimate. */
     val timeToFullText: String? get() =
         BatteryMath.duration(timeToFullMs.takeIf { mode == ChargeMode.CHARGING })?.let { "Full in $it" }
+    /** Android's own prediction from how this phone is used. */
+    val timeLeftText: String? get() =
+        BatteryMath.duration(timeLeftMs.takeIf { mode == ChargeMode.DISCHARGING })?.let { "About $it left" }
     val timeToFullValue: String get() = when (mode) {
         ChargeMode.CHARGING -> BatteryMath.duration(timeToFullMs) ?: "Calculating"
         ChargeMode.FULL -> "Full"
@@ -127,6 +131,7 @@ object ChargeWattSettings {
     private const val KEY_THEME = "widget_theme"
     private const val KEY_BORDER = "widget_border"
     private const val KEY_UNIT = "primary_unit"
+    private const val KEY_AUTO_REFRESH = "automatic_refresh"
     private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     fun startOnBoot(context: Context): Boolean = prefs(context).getBoolean(KEY_START_ON_BOOT, true)
     fun setStartOnBoot(context: Context, value: Boolean) {
@@ -136,6 +141,10 @@ object ChargeWattSettings {
         BatteryMath.refreshSeconds(prefs(context).getInt(KEY_INTERVAL, BatteryMath.DEFAULT_REFRESH_SECONDS))
     fun setInterval(context: Context, value: Int) {
         prefs(context).edit().putInt(KEY_INTERVAL, BatteryMath.refreshSeconds(value)).apply()
+    }
+    fun automaticRefresh(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO_REFRESH, true)
+    fun setAutomaticRefresh(context: Context, value: Boolean) {
+        prefs(context).edit().putBoolean(KEY_AUTO_REFRESH, value).apply()
     }
     fun theme(context: Context): String = prefs(context).getString(KEY_THEME, "dark") ?: "dark"
     fun setTheme(context: Context, value: String) {
@@ -178,12 +187,13 @@ object BatteryEventDiagnostics {
 }
 
 /** The estimate moves slowly, so the 1 Hz dashboard asks Android for it at most every 15 s. */
-internal class ChargeTimeCache(private val maxAgeMs: Long = 15_000L) {
+internal class ChargeTimeCache(private val maxAgeMs: Long = 15_000L,
+                               private val wanted: ChargeMode = ChargeMode.CHARGING) {
     private var readAt: Long? = null
     private var value: Long? = null
 
     @Synchronized fun get(mode: ChargeMode, now: Long, read: () -> Long): Long? {
-        if (mode != ChargeMode.CHARGING) {
+        if (mode != wanted) {
             readAt = null
             value = null
             return null
@@ -247,8 +257,20 @@ object BatterySampler {
             cycleCount = cycles,
             sampledAtMs = System.currentTimeMillis(),
             timeToFullMs = if (includeChargeTime) chargeTime(battery, mode) else null,
+            timeLeftMs = if (includeChargeTime) timeLeft(context, mode) else null,
         )
     }
+
+    private val timeLeftCache = ChargeTimeCache(maxAgeMs = 60_000L, wanted = ChargeMode.DISCHARGING)
+    private fun timeLeft(context: Context, mode: ChargeMode): Long? =
+        timeLeftCache.get(mode, SystemClock.elapsedRealtime()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                try {
+                    context.getSystemService(android.os.PowerManager::class.java)
+                        ?.batteryDischargePrediction?.toMillis() ?: -1L
+                } catch (_: RuntimeException) { -1L }
+            } else -1L
+        }
 
     private val chargeTimeCache = ChargeTimeCache()
     private fun chargeTime(battery: BatteryManager, mode: ChargeMode): Long? {
