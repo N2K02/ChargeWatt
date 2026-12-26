@@ -5,13 +5,14 @@ shell dumpsys battery set temp 300
 launch
 expect AC charging
 shot 1-home-charging
+tap Settings
+expect Widget display
+absent Widget and battery settings
+shot 3-settings
 tap Battery details
 expect Time to full
 shot 2-battery-details
 back
-expect Settings
-shot 3-settings
-absent Widget and battery settings
 tap Widget display
 expect Automatic refresh
 shot 4-widget-display
