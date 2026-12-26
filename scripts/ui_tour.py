@@ -75,7 +75,14 @@ def main():
         action, _, value = line.partition(" ")
         print(line, flush=True)
         if action in ("tap", "expect"):
-            node = wait_for(value)
+            node = wait_for(value, 5)
+            for _ in range(5):
+                if node is not None:
+                    break
+                # It may be further down the page.
+                adb("shell", "input", "swipe", "540", "1600", "540", "900", "300")
+                time.sleep(1)
+                node = find(value)
             if node is None:
                 fail(f"'{value}' not found")
             if action == "tap":
