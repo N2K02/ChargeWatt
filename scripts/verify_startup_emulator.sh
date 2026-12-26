@@ -21,4 +21,5 @@ for attempt in 1 2; do
     exit 1
   fi
 done
+python3 scripts/ui_tour.py "$PKG" scripts/ui_tour.txt
 echo "PASS: Release-signed APK launched twice and remained alive (API 35)"
