@@ -1,8 +1,5 @@
 package dev.n2k02.chargewatt
 
-import androidx.compose.material.icons.rounded.Widgets
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,6 +29,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -39,6 +37,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,10 +51,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 
 /** Static drawing only: no per-frame animations or additional battery reads. */
 internal object ChargeWattPalette {
@@ -241,7 +247,7 @@ internal fun HomeDashboard(
 ) {
     ChargeWattHero(reading, unit)
     insight?.let { InsightCard(it) }
-    AddWidgetCard(reading)
+    AddWidgetCard()
     Spacer(Modifier.height(4.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MetricCard("Temperature", reading?.tempText ?: "— °C",
@@ -287,10 +293,17 @@ internal fun HomeDashboard(
 
 /** The widget is the point of the app, so a phone without one gets a one-tap way to place it. */
 @Composable
-private fun AddWidgetCard(reading: BatteryReading?) {
+private fun AddWidgetCard() {
     val context = LocalContext.current
-    // Every new reading looks again, so the card leaves as soon as the widget is placed.
-    val offer = remember(reading) { WidgetPinning.offered(context) }
+    var offer by remember { mutableStateOf(WidgetPinning.offered(context)) }
+    // The launcher reports a placed widget a moment after the app is back in front.
+    LaunchedEffect(Unit) {
+        while (offer) {
+            delay(1_000L)
+            withFrameNanos { } // Holds the loop while the app is not on screen.
+            offer = WidgetPinning.offered(context)
+        }
+    }
     if (!offer) return
     Surface(
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
