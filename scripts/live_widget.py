@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Places the real widget on the emulator's Home screen and proves that it updates while the screen is
+on, stops using the processor while it is off, and catches up as soon as it turns on again."""
+import time
+
+import ui_tour as ui
+
+PKG = "dev.n2k02.chargewatt"
+
+
+def labels():
+    return [t for n in ui.nodes() if (t := n.get("text") or n.get("content-desc"))]
+
+
+def fail(reason):
+    print("  shows:", " | ".join(labels()))
+    print(ui.adb("logcat", "-d", "-v", "brief", "-t", "300", check=False)[-9000:])
+    raise SystemExit(f"::error::Live widget test: {reason}")
+
+
+def until(what, part, seconds):
+    start = time.time()
+    while time.time() - start < seconds:
+        if any(part in t for t in labels()):
+            print(f"OK: {what} ({time.time() - start:.0f} s)", flush=True)
+            return
+        time.sleep(1)
+    fail(what + " did not happen")
+
+
+def cpu_ms():
+    pid = ui.adb("shell", "pidof", PKG).split()[0]
+    fields = ui.adb("shell", "cat", f"/proc/{pid}/stat").rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) * 10
+
+
+def temperature(tenths):
+    ui.adb("shell", "dumpsys", "battery", "set", "temp", str(tenths))
+
+
+def used(seconds):
+    before = cpu_ms()
+    time.sleep(seconds)
+    return cpu_ms() - before
+
+
+temperature(310)
+ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+button = ui.wait_for("Add widget")
+if button is None:
+    fail("the app did not offer the widget")
+ui.tap(button)
+confirm = ui.wait_for("Add to home screen")
+if confirm is None:
+    confirm = ui.wait_for("Add automatically", 3)
+if confirm is None:
+    fail("the launcher did not ask to place the widget")
+ui.tap(confirm)
+time.sleep(4)
+if any("Add widget" == t for t in labels()):
+    fail("the card stayed after the widget was placed")
+ui.adb("shell", "input", "keyevent", "KEYCODE_HOME")
+time.sleep(2)
+if "WidgetPollingService" not in ui.adb("shell", "dumpsys", "activity", "services", PKG):
+    fail("the widget service is not running")
+until("the widget shows the reading", "31", 15)
+temperature(330)
+until("the widget follows a change on Home", "33", 15)
+on = used(20)
+ui.adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
+time.sleep(12)
+temperature(360)
+time.sleep(3)
+off = used(20)
+print(f"OK: processor time in 20 s: {on} ms with the screen on, {off} ms with it off", flush=True)
+if off > max(60, on // 4):
+    fail("sampling did not pause with the screen off")
+ui.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+ui.adb("shell", "wm", "dismiss-keyguard")
+until("the widget catches up after waking", "36", 10)
+if f"Process: {PKG}" in ui.adb("logcat", "-d", "-b", "crash", check=False):
+    fail("the app crashed")
+ui.adb("shell", "dumpsys", "battery", "reset")
+print("PASS: live widget test")

@@ -7,6 +7,7 @@ chargeWatt is a minimal Android 1×1 home-screen charging and discharging widget
 - Shows charging (green) and discharging (amber) automatically, including wireless Qi charging. Current sign comes from BatteryManager, so a connected charger with net drain is correctly displayed as negative.
 - Shows battery-side watts (W), current (mA), voltage (V), and battery percentage.
 - Dark, transparent, and compact widget styles, with an optional outline border.
+- Without a widget on the Home screen, the app offers to add one with a tap.
 - A sticky foreground service samples battery state for the installed widget at the saved interval and updates the widget from each sample.
 - Choose W or mA as the main value.
 - Home and Battery details show Android's own time-to-full estimate while charging (Android 9+).

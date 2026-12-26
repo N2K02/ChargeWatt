@@ -1,5 +1,8 @@
 package dev.n2k02.chargewatt
 
+import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -238,6 +241,7 @@ internal fun HomeDashboard(
 ) {
     ChargeWattHero(reading, unit)
     insight?.let { InsightCard(it) }
+    AddWidgetCard(reading)
     Spacer(Modifier.height(4.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         MetricCard("Temperature", reading?.tempText ?: "— °C",
@@ -279,6 +283,30 @@ internal fun HomeDashboard(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
     )
+}
+
+/** The widget is the point of the app, so a phone without one gets a one-tap way to place it. */
+@Composable
+private fun AddWidgetCard(reading: BatteryReading?) {
+    val context = LocalContext.current
+    // Every new reading looks again, so the card leaves as soon as the widget is placed.
+    val offer = remember(reading) { WidgetPinning.offered(context) }
+    if (!offer) return
+    Surface(
+        modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, ChargeWattPalette.Charging.copy(alpha = .4f))
+    ) {
+        Row(Modifier.padding(start = 14.dp, top = 8.dp, end = 10.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.Widgets, contentDescription = null,
+                tint = ChargeWattPalette.Charging, modifier = Modifier.size(22.dp))
+            Text("See these readings on your Home screen", style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f))
+            Button(onClick = { WidgetPinning.request(context) }) { Text("Add widget") }
+        }
+    }
 }
 
 @Composable
