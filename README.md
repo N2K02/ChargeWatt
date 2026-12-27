@@ -38,13 +38,13 @@ Watts = signed battery current in microamperes multiplied by battery voltage in 
 
 ## Build channels and signing
 
-Same toolchain as other N2K02 apps: Gradle 9.6, Android Gradle Plugin 9.5, Kotlin 2.4, Java 17, API 37, pinned n2k02theme 0.1.18 and n2k02updater 0.1.45.
+Same toolchain as other N2K02 apps: Gradle 9.6, Android Gradle Plugin 9.5, Kotlin 2.4, Java 17, API 37, pinned n2k02theme 0.1.19 and n2k02updater 0.1.46.
 
 Github Actions requires existing repository secrets N2K02_PACKAGES_TOKEN and SIGNING_PASSPHRASE. Signing uses the verified encrypted MRadio bundle, pinned to Git blob SHA 5203c1095062ad22099f76d319605ae5b79c0720. Both experimental PR and stable main release APKs are built from the release variant and signed by the same identity with application ID dev.n2k02.chargewatt. Experimental builds publish prerelease APKs; main builds publish stable APKs. Build fails closed when credentials are missing.
 
 For local compilation, use Gradle 9.6 with Android SDK and N2K02_PACKAGES_TOKEN, then run: gradle testDebugUnitTest lintDebug assembleDebug. Local debug builds are not signed for in-place updates over release APKs.
 
-The live `dev.n2k02:updater:0.1.45` controller and complete `N2K02UpdateScreen` now match mRadio: stable/experimental channel toggle, update checks, download progress, cryptographic APK verification, and Android system installer. Stable and experimental updates are read directly from this app’s public GitHub releases; no distribution credential or website manifest is required.
+The live `dev.n2k02:updater:0.1.46` controller and complete `N2K02UpdateScreen` now match mRadio: stable/experimental channel toggle, update checks, download progress, cryptographic APK verification, and Android system installer. Stable and experimental updates are read directly from this app’s public GitHub releases; no distribution credential or website manifest is required.
 
 ## Startup crash diagnostics
 
