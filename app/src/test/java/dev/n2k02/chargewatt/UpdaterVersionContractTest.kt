@@ -29,12 +29,12 @@ class UpdaterVersionContractTest {
 
     @Test fun compactBaselineAcceptsLaterNumericVersionsButNotLegacyOrDynamicVersions() {
         assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.39\")"))
-        assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.45\")"))
+        assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.46\")"))
         assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.2.0\")"))
         assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.38\")"))
         assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.+\")"))
-        assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.45-rc1\")"))
-        assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.45\") implementation(\"dev.n2k02:updater:0.1.39\")"))
+        assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.46-rc1\")"))
+        assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.46\") implementation(\"dev.n2k02:updater:0.1.39\")"))
     }
 
     @Test fun hostOwnsTheUpdatePageTitle() {
