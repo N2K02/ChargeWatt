@@ -48,8 +48,8 @@ tasks.register("verifySharedLibraries") {
     doLast {
         val modules = configurations.getByName("implementation").dependencies
             .filter { it.group == "dev.n2k02" }.associate { it.name to it.version }
-        check(modules["theme"] == "0.1.19" && modules["updater"] == "0.1.46") {
-            "Use approved theme 0.1.19 and updater 0.1.46"
+        check(modules["theme"] == "0.1.20" && modules["updater"] == "0.1.46") {
+            "Use approved theme 0.1.20 and updater 0.1.46"
         }
     }
 }
