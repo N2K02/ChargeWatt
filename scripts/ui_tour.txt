@@ -9,11 +9,11 @@ tap_to Settings|Widget display
 expect Widget display
 absent Widget and battery settings
 shot 3-settings
-tap Battery details
+tap_to Battery details|Time to full
 expect Time to full
 shot 2-battery-details
 back_to Time to full|Widget display
-tap Widget display
+tap_to Widget display|Automatic refresh
 expect Automatic refresh
 shot 4-widget-display
 back_to Automatic refresh|Widget display
