@@ -2,6 +2,8 @@
 """Guard the public release contract without Android builds or credentials."""
 from pathlib import Path
 import re
+import os
+import subprocess
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,6 +75,61 @@ class PublicReleaseContract(unittest.TestCase):
             self.assertIn('--prerelease', t)
             self.assertIn('--latest=false', t)
             self.assertRegex(t, r'(make_latest: true|--latest[)\s])')
+
+    def release_version_contract(self, *args, **overrides):
+        env = dict(os.environ, APP='ChargeWatt', VERSION='3.5', VERSION_CODE='100172',
+                   VERSION_SUFFIX='-experimental.3', APK_NAME='ChargeWatt-3.5-experimental.3',
+                   EXPERIMENTAL_TITLE='ChargeWatt 3.5-experimental.3', GITHUB_EVENT_NAME='pull_request')
+        env.update(overrides)
+        return subprocess.run(['bash', str(ROOT / '.github/scripts/release-version-contract.sh'), *args],
+                              env=env, capture_output=True, text=True)
+
+    def test_experimental_gradle_and_signed_gate_use_same_standardized_sequence(self):
+        build = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn('-PappVersionSuffix="$VERSION_SUFFIX"', build)
+        self.assertNotIn('-PappVersionSuffix="$SUFFIX"', build)
+        self.assertIn('echo "VERSION_SUFFIX=$suffix"', build)
+        self.assertNotIn('suffix="-experimental.$GITHUB_RUN_NUMBER"', build)
+        self.assertLess(build.index('experimental_naming.py "$GITHUB_REPOSITORY"'),
+                        build.index('release-version-contract.sh expected'))
+        self.assertLess(build.index('release-version-contract.sh expected'), build.index('assembleRelease'))
+        self.assertIn('BADGING=$("$BT/aapt2" dump badging "$APK_NAME.apk")', build)
+        self.assertLess(build.index('apksigner" verify --print-certs'),
+                        build.index('release-version-contract.sh verify "$BADGING"'))
+        self.assertLess(build.index('release-version-contract.sh verify "$BADGING"'),
+                        build.index('scripts/verify_startup_emulator.sh'))
+        self.assertIn('tag="experimental-pr-$PR_NUMBER-run-$GITHUB_RUN_NUMBER"', build)
+        self.assertIn('version_code.py "$GITHUB_REPOSITORY" "$GITHUB_RUN_NUMBER"', build)
+
+    def test_experimental_manifest_matches_title_and_filename_without_run_number(self):
+        result = self.release_version_contract('expected')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), '3.5-experimental.3')
+        package = "package: name='dev.n2k02.chargewatt' versionCode='100172' versionName='3.5-experimental.3'"
+        self.assertEqual(self.release_version_contract('verify', package).returncode, 0)
+        for incorrect in ('3.5-experimental.172', '3.5-experimental.3-debug', '3.4'):
+            self.assertNotEqual(self.release_version_contract('verify', package.replace('3.5-experimental.3', incorrect)).returncode, 0)
+        self.assertNotEqual(self.release_version_contract('verify', package.replace('100172', '100171')).returncode, 0)
+        self.assertNotEqual(self.release_version_contract('verify', package.replace('dev.n2k02.chargewatt', 'wrong.package')).returncode, 0)
+
+    def test_experimental_rejects_missing_sequence_and_inconsistent_label(self):
+        for overrides in (
+            {'VERSION_SUFFIX': ''}, {'VERSION_SUFFIX': '-experimental.0'},
+            {'APK_NAME': 'ChargeWatt-3.5-experimental.4'},
+            {'EXPERIMENTAL_TITLE': 'ChargeWatt 3.5-experimental.172'},
+        ):
+            with self.subTest(overrides=overrides):
+                self.assertNotEqual(self.release_version_contract('expected', **overrides).returncode, 0)
+
+    def test_stable_manifest_keeps_release_version_and_allocated_version_code(self):
+        for event in ('push', 'workflow_dispatch'):
+            with self.subTest(event=event):
+                stable = dict(GITHUB_EVENT_NAME=event, VERSION='3.4',
+                              VERSION_SUFFIX='', APK_NAME='ChargeWatt-3.4')
+                package = "package: name='dev.n2k02.chargewatt' versionCode='100172' versionName='3.4'"
+                self.assertEqual(self.release_version_contract('verify', package, **stable).returncode, 0)
+                self.assertNotEqual(self.release_version_contract('verify', package.replace('3.4', '3.4-experimental.3'), **stable).returncode, 0)
+                self.assertNotEqual(self.release_version_contract('expected', **dict(stable, VERSION_SUFFIX='-experimental.3')).returncode, 0)
 
 if __name__ == '__main__':
     unittest.main()
