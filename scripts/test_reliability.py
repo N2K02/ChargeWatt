@@ -101,5 +101,40 @@ class BackTests(unittest.TestCase):
             adb.assert_not_called()
 
 
+class ConfigurationEvidenceTests(unittest.TestCase):
+    def test_original_focus_failure_preserved_and_captured_before_restore(self):
+        events = []
+        def command(cmd):
+            events.append(cmd)
+            return "1.0"
+        def fail_wait(probe, label, seconds):
+            events.append(label)
+            if "before configuration" not in label:
+                raise AssertionError(label)
+        def capture(out, prefix):
+            events.append(prefix)
+        with patch.object(r, "shell", side_effect=command), patch.object(r, "wait", side_effect=fail_wait), patch.object(r, "capture_ui_failure", side_effect=capture), patch.object(r.time, "sleep"):
+            with self.assertRaisesRegex(AssertionError, "activity left foreground"):
+                r.ui_variant("com.example", "output", "Quit")
+        self.assertLess(events.index("dark-large-font-failure"), events.index("settings put system font_scale 1.0"))
+        self.assertLess(events.index("cmd uimode night no"), events.index("dark-large-font-restore-failure"))
+
+    def test_failed_restoration_still_fails_when_configuration_passes(self):
+        with patch.object(r, "shell", return_value="1.0"), patch.object(r, "wait", side_effect=[None, None, AssertionError("restore failed")]), patch.object(r, "tap_target"), patch.object(r, "screenshot"), patch.object(r, "capture_ui_failure") as capture, patch.object(r.time, "sleep"):
+            with self.assertRaisesRegex(AssertionError, "restore failed"):
+                r.ui_variant("com.example", "output", "Quit")
+            self.assertEqual(capture.call_args.args[1], "dark-large-font-restore-failure")
+
+    def test_diagnostic_capture_attempts_all_outputs_if_one_is_unavailable(self):
+        from unittest.mock import MagicMock
+        out = MagicMock()
+        with patch.object(r, "Path", return_value=out), patch.object(r, "shell", side_effect=[OSError("window unavailable"), "activities"]), patch.object(r, "adb", side_effect=["crashes", "logs"]) as adb, patch.object(r, "screenshot") as shot:
+            r.capture_ui_failure("output", "failure")
+        self.assertEqual(adb.call_count, 2)
+        self.assertEqual(out.__truediv__.call_count, 4)
+        self.assertEqual(out.__truediv__.return_value.write_text.call_count, 3)
+        shot.assert_called_once_with(out, "failure")
+
+
 if __name__ == "__main__":
     unittest.main()
