@@ -8,11 +8,15 @@ val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull()
     ?: appVersion.split(".").let { it[0].toInt() * 10 + it[1].toInt() }
 val appVersionSuffix = (findProperty("appVersionSuffix") as String?) ?: ""
 android {
+    ndkVersion = "28.2.13676358"
+    if (providers.gradleProperty("nativeReleaseTest").orNull == "true") testBuildType = "release"
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/nativeAppJni"))
     namespace = "dev.n2k02.chargewatt"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "dev.n2k02.chargewatt"
         minSdk = 26
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersion + appVersionSuffix
@@ -33,6 +37,8 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 dependencies {
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("dev.n2k02:theme:0.1.21")
     implementation("dev.n2k02:updater:0.1.54")
@@ -82,4 +88,34 @@ val verifyComposeMaterial3RuntimeAbi by tasks.registering {
 }
 tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
     dependsOn(verifyComposeMaterial3RuntimeAbi)
+}
+
+// Build our own bounded Rust module for each existing Android ABI. No prebuilt binaries are checked in.
+val buildNativeApp by tasks.registering(Exec::class) {
+    val source = rootProject.layout.projectDirectory.dir("native")
+    val destination = layout.buildDirectory.dir("generated/nativeAppJni")
+    workingDir(source.asFile)
+    inputs.files(fileTree(source.asFile) { include("src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build-android.sh", "jni.c") })
+    outputs.dir(destination)
+    commandLine("bash", source.file("build-android.sh").asFile.absolutePath, destination.get().asFile.absolutePath)
+}
+tasks.matching { it.name == "preBuild" || it.name.matches(Regex("merge.*JniLibFolders")) }.configureEach {
+    dependsOn(buildNativeApp)
+}
+
+// Hosted Linux unit tests must execute the real native module rather than only its fallback.
+if (System.getProperty("os.name").startsWith("Linux")) {
+    val hostNativeOutput = layout.buildDirectory.dir("generated/nativeHostTest")
+    val buildHostNativeApp by tasks.registering(Exec::class) {
+        dependsOn(buildNativeApp)
+        val source = rootProject.layout.projectDirectory.dir("native")
+        inputs.files(fileTree(source.asFile) { include("src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "test-host.sh", "jni.c") })
+        outputs.dir(hostNativeOutput)
+        commandLine("bash", source.file("test-host.sh").asFile.absolutePath, hostNativeOutput.get().asFile.absolutePath)
+    }
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        dependsOn(buildHostNativeApp)
+        systemProperty("java.library.path", hostNativeOutput.get().asFile.absolutePath)
+        systemProperty("n2k02.native.required", "true")
+    }
 }

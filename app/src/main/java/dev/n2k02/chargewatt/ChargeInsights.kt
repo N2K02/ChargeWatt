@@ -37,6 +37,7 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
     private var count = 0
     private var slowMinutes = 0
     private var verdict: String? = null
+    private val nativeLearned by lazy { DoubleArray(1) }
 
     @Synchronized fun observe(reading: BatteryReading, now: Long): String? {
         val watts = reading.powerW
@@ -62,12 +63,25 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
     private fun finishMinute(key: String, now: Long) {
         val average = sum / count
         val usual = UsualPower.decode(load(key))
-        val slow = usual.minutes >= ENOUGH_MINUTES && usual.watts >= MIN_USUAL_WATTS && average < usual.watts * SLOW_SHARE
-        slowMinutes = if (slow) slowMinutes + 1 else 0
+        val nativeSlow = if (NativeApp.AVAILABLE) {
+            try { NativeApp.chargeMinute(usual.minutes, usual.watts, average, slowMinutes, nativeLearned) }
+            catch (_: LinkageError) { -1 }
+        } else -1
+        if (nativeSlow >= 0) {
+            slowMinutes = nativeSlow
+        } else {
+            val slow = usual.minutes >= ENOUGH_MINUTES && usual.watts >= MIN_USUAL_WATTS && average < usual.watts * SLOW_SHARE
+            slowMinutes = if (slow) slowMinutes + 1 else 0
+        }
         verdict = if (slowMinutes >= 2) String.format(Locale.US,
             "Charging slower than usual: %.1f W now, about %.1f W is normal with this charger type. Try another cable or charger.",
             maxOf(average, 0.0), usual.watts) else null
-        if (average > 0.0) save(key, usual.learn(average).encode())
+        if (average > 0.0) {
+            val learned = if (nativeSlow >= 0)
+                UsualPower((usual.minutes + 1).coerceAtMost(100_000), nativeLearned[0])
+            else usual.learn(average)
+            save(key, learned.encode())
+        }
         startedAt = now
         sum = 0.0
         count = 0

@@ -13,3 +13,6 @@
 -keep class * extends androidx.work.InputMerger {
     public <init>();
 }
+
+# Preserve checked JNI names for the optional Rust implementation.
+-keep class dev.n2k02.chargewatt.NativeApp { *; }
