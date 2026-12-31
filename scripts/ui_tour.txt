@@ -12,14 +12,14 @@ shot 3-settings
 tap Battery details
 expect Time to full
 shot 2-battery-details
-back
+back_to Time to full|Widget display
 tap Widget display
 expect Automatic refresh
 shot 4-widget-display
-back
+back_to Automatic refresh|Widget display
 tap Start on boot
 shot 5-start-on-boot
-back
+back_to Start on boot|Widget display
 tap About & updates
 wait 2
 shot 6-updates

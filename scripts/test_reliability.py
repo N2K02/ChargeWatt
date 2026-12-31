@@ -67,5 +67,25 @@ class NavigationTests(unittest.TestCase):
             tap.assert_not_called()
 
 
+class BackTests(unittest.TestCase):
+    def test_retry_only_while_source_still_visible(self):
+        import ui_tour as ui
+        with patch.object(ui, "wait_for", side_effect=[object(), None, object(), object()]), patch.object(ui, "adb") as adb:
+            self.assertTrue(ui.back_to("Source", "Destination"))
+            self.assertEqual(adb.call_count, 2)
+
+    def test_wrong_page_does_not_retry(self):
+        import ui_tour as ui
+        with patch.object(ui, "wait_for", side_effect=[object(), None, None]), patch.object(ui, "adb") as adb:
+            self.assertFalse(ui.back_to("Source", "Destination"))
+            adb.assert_called_once_with("shell", "input", "keyevent", "KEYCODE_BACK")
+
+    def test_missing_source_fails_without_back(self):
+        import ui_tour as ui
+        with patch.object(ui, "wait_for", return_value=None), patch.object(ui, "adb") as adb:
+            self.assertFalse(ui.back_to("Source", "Destination"))
+            adb.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
