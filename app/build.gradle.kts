@@ -9,14 +9,12 @@ val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull()
 val appVersionSuffix = (findProperty("appVersionSuffix") as String?) ?: ""
 android {
     ndkVersion = "28.2.13676358"
-    if (providers.gradleProperty("nativeReleaseTest").orNull == "true") testBuildType = "release"
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/nativeAppJni").get().asFile)
     namespace = "dev.n2k02.chargewatt"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "dev.n2k02.chargewatt"
         minSdk = 26
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersion + appVersionSuffix
@@ -37,10 +35,6 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 dependencies {
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    // AndroidX Test references these annotations in its minified instrumentation APK.
-    androidTestImplementation("com.google.errorprone:error_prone_annotations:2.36.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("dev.n2k02:theme:0.1.21")
     implementation("dev.n2k02:updater:0.1.54")
