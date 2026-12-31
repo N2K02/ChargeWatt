@@ -2,6 +2,7 @@
 """Places the real widget on the emulator's Home screen and proves that it updates while the screen is
 on, stops using the processor while it is off, and catches up as soon as it turns on again."""
 import time
+import re
 
 import ui_tour as ui
 
@@ -73,6 +74,39 @@ if "WidgetPollingService" not in ui.adb("shell", "dumpsys", "activity", "service
 until("the widget shows the reading", "31", 15)
 temperature(330)
 until("the widget follows a change on Home", "33", 15)
+
+
+def gate_events(kind):
+    log = ui.adb("logcat", "-d", "-s", "ChargeWattPolling:I", "*:S", check=False)
+    if kind == "WAIT":
+        return [int(x) for x in re.findall(r"BG_GATE_WAIT screen=true activity=true cycles=(\d+)", log)]
+    return [int(x) for x in re.findall(r"BG_GATE_RESUMED cycles=(\d+)", log)]
+
+
+def gate_event(kind, old, seconds=20):
+    start = time.monotonic()
+    while time.monotonic() - start < seconds:
+        values = gate_events(kind)
+        if len(values) > old:
+            return values[-1]
+        time.sleep(1)
+    fail("widget sampling owner did not change: " + kind)
+
+
+# Actual active widget service must suspend while the dashboard is resumed,
+# then wake promptly on launcher Home without redundant periodic cycles.
+waits = len(gate_events("WAIT"))
+resumes = len(gate_events("RESUMED"))
+ui.adb("shell", "am", "start", "-W", "-n", PKG + "/.MainActivity")
+blocked = gate_event("WAIT", waits)
+time.sleep(12)
+if len(gate_events("RESUMED")) != resumes:
+    fail("background sampler reopened while the dashboard was visible")
+ui.adb("shell", "input", "keyevent", "KEYCODE_HOME")
+released = gate_event("RESUMED", resumes)
+if released != blocked:
+    fail(f"background periodic cycles during dashboard ownership: {blocked} -> {released}")
+print("OK: 12-second dashboard ownership, zero background periodic cycles and prompt Home handoff", flush=True)
 on = used(20)
 ui.adb("shell", "input", "keyevent", "KEYCODE_SLEEP")
 time.sleep(12)

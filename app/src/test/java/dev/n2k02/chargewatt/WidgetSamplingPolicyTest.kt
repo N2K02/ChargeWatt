@@ -10,6 +10,9 @@ class WidgetSamplingPolicyTest {
             paused = false, widgetsInstalled = true,
             activityResumed = false, serviceRunning = false))
         assertFalse(WidgetSamplingPolicy.shouldSample(
+            paused = false, widgetsInstalled = true, activityResumed = false,
+            serviceRunning = false, interactive = false))
+        assertFalse(WidgetSamplingPolicy.shouldSample(
             paused = false, widgetsInstalled = true,
             activityResumed = true, serviceRunning = false))
         assertFalse(WidgetSamplingPolicy.shouldSample(

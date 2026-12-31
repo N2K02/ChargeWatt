@@ -17,6 +17,10 @@ import androidx.work.WorkerParameters
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+import android.os.PowerManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Installed widget lifecycle owns its periodic fallback and sticky foreground sampler. */
 class ChargeWattWidget : AppWidgetProvider() {
@@ -64,8 +68,8 @@ class ChargeWattWidget : AppWidgetProvider() {
 /** Fallback work is only needed when neither the Activity nor widget service is sampling. */
 internal object WidgetSamplingPolicy {
     fun shouldSample(paused: Boolean, widgetsInstalled: Boolean,
-                     activityResumed: Boolean, serviceRunning: Boolean): Boolean =
-        !paused && widgetsInstalled && !activityResumed && !serviceRunning
+                     activityResumed: Boolean, serviceRunning: Boolean, interactive: Boolean = true): Boolean =
+        interactive && !paused && widgetsInstalled && !activityResumed && !serviceRunning
 }
 
 class ChargeWattWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -75,7 +79,8 @@ class ChargeWattWorker(context: Context, params: WorkerParameters) : Worker(cont
                 paused = WidgetRunState.isPaused(app),
                 widgetsInstalled = WidgetUpdater.widgetIds(app).isNotEmpty(),
                 activityResumed = WidgetPollingActivityState.resumed,
-                serviceRunning = WidgetPollingActivityState.serviceRunning)) {
+                serviceRunning = WidgetPollingActivityState.serviceRunning,
+                interactive = app.getSystemService(PowerManager::class.java)?.isInteractive != false)) {
             WidgetUpdater.refresh(app)
         }
         Result.success()
@@ -157,9 +162,14 @@ object WidgetUpdater {
     private val themes = mutableMapOf<Int, String>()
     private val lastFull = mutableMapOf<Int, Long>()
     private var cachedWidgetIds: IntArray? = null
+    private val inventory = MutableStateFlow(0L)
+    internal val inventoryRevision: StateFlow<Long> = inventory.asStateFlow()
 
-    /** Widget-host inventory changes invalidate the cache; do not query Binder at 1Hz. */
-    @Synchronized fun invalidateWidgetIds() { cachedWidgetIds = null }
+    /** Widget-host inventory changes invalidate the cache and notify the visible add-widget card. */
+    @Synchronized fun invalidateWidgetIds() {
+        cachedWidgetIds = null
+        inventory.value++
+    }
     @Synchronized fun widgetIds(context: Context): IntArray {
         val cached = cachedWidgetIds
         if (cached != null) return cached.clone()

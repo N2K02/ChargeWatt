@@ -21,11 +21,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Foreground battery sampling for installed widgets only.
@@ -38,7 +35,8 @@ class WidgetPollingService : Service() {
     private var polling: Job? = null
     private var pendingPowerRefresh: Job? = null
     private val sourceTracker = WidgetPowerStateTracker()
-    private val screen = WidgetScreenGate()
+    private val screen = WidgetPollingActivityState.screenGate
+    private var periodicCycles = 0L
     private val pace = RefreshPace()
     private var receiverRegistered = false
 
@@ -46,7 +44,10 @@ class WidgetPollingService : Service() {
     // ACTION_BATTERY_CHANGED while this process/service is alive.
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            screen.onAction(intent.action)
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> screen.set(true)
+                Intent.ACTION_SCREEN_OFF -> screen.set(false)
+            }
             if (WidgetRunState.isPaused(applicationContext)) return
             when (intent.action) {
                 Intent.ACTION_BATTERY_CHANGED -> {
@@ -77,6 +78,9 @@ class WidgetPollingService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
         }
+        // If registration fails we cannot observe a future wake; retain the
+        // existing bounded polling fallback rather than waiting forever.
+        screen.set(true)
         try {
             if (Build.VERSION.SDK_INT >= 33) {
                 registerReceiver(batteryReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -176,7 +180,11 @@ class WidgetPollingService : Service() {
         if (polling?.isActive != true) {
             polling = scope.launch {
                 while (isActive) {
-                    val woke = screen.awaitOn()
+                    val woke = screen.awaitOn { gate ->
+                        Log.i(TAG, "BG_GATE_WAIT screen=${gate.screenOn} activity=${gate.activityResumed} cycles=$periodicCycles")
+                    }
+                    if (woke) Log.i(TAG, "BG_GATE_RESUMED cycles=$periodicCycles")
+                    if (!screen.maySample) continue
                     if (WidgetRunState.isPaused(applicationContext) ||
                         WidgetUpdater.widgetIds(applicationContext).isEmpty()) {
                         stopSelf()
@@ -184,7 +192,8 @@ class WidgetPollingService : Service() {
                     }
                     var sample: BatteryReading? = null
                     // Activity already polls while resumed; avoid duplicate work.
-                    if (!WidgetPollingActivityState.resumed) {
+                    if (!WidgetPollingActivityState.resumed && screen.maySample) {
+                        periodicCycles++
                         try {
                             if (woke) BatterySampler.clear()
                             sample = WidgetUpdater.refresh(applicationContext, force = woke)
@@ -256,33 +265,4 @@ internal class WidgetPowerStateTracker {
         lastPlugged = plugged
         return true
     }
-}
-
-/** Holds the sampling loop while the display is off and releases it the moment it turns on. */
-internal class WidgetScreenGate(initiallyOn: Boolean = true) {
-    private val on = MutableStateFlow(initiallyOn)
-
-    fun set(value: Boolean) { on.value = value }
-    fun onAction(action: String?) {
-        when (action) {
-            Intent.ACTION_SCREEN_ON -> set(true)
-            Intent.ACTION_SCREEN_OFF -> set(false)
-        }
-    }
-    /** Returns true when the caller actually had to wait, so its next reading must be fresh. */
-    suspend fun awaitOn(): Boolean {
-        if (on.value) return false
-        on.first { it }
-        return true
-    }
-    /** Waits one interval, ending early when the screen turns off. */
-    suspend fun sleep(ms: Long) {
-        withTimeoutOrNull(ms) { on.first { !it } }
-    }
-}
-
-/** Avoids running two independent 1-10 second battery sampling loops. */
-internal object WidgetPollingActivityState {
-    @Volatile var resumed: Boolean = false
-    @Volatile var serviceRunning: Boolean = false
 }

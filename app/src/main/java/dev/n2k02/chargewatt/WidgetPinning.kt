@@ -9,8 +9,10 @@ import android.util.Log
 internal object WidgetPinning {
     fun shouldOffer(widgets: Int, launcherSupports: Boolean): Boolean = widgets == 0 && launcherSupports
 
-    fun offered(context: Context): Boolean = shouldOffer(WidgetUpdater.widgetIds(context).size,
-        AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported)
+    fun offered(context: Context): Boolean {
+        if (WidgetUpdater.widgetIds(context).isNotEmpty()) return false
+        return shouldOffer(0, AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported)
+    }
 
     fun request(context: Context) {
         try {

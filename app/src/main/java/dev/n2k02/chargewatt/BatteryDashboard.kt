@@ -42,7 +42,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** Static drawing only: no per-frame animations or additional battery reads. */
 internal object ChargeWattPalette {
@@ -296,13 +297,13 @@ internal fun HomeDashboard(
 private fun AddWidgetCard() {
     val context = LocalContext.current
     var offer by remember { mutableStateOf(WidgetPinning.offered(context)) }
-    // The launcher reports a placed widget a moment after the app is back in front.
+    // Widget-provider changes and Activity resumes are enough. Avoid asking
+    // the launcher whether it supports pinning every second while Home is open.
     LaunchedEffect(Unit) {
-        while (offer) {
-            delay(1_000L)
-            withFrameNanos { } // Holds the loop while the app is not on screen.
-            offer = WidgetPinning.offered(context)
-        }
+        val resumed = WidgetPollingActivityState.screenGate.changes
+            .map { it.activityResumed }.distinctUntilChanged()
+        combine(WidgetUpdater.inventoryRevision, resumed) { _, visible -> visible }
+            .collect { visible -> if (visible) offer = WidgetPinning.offered(context) }
     }
     if (!offer) return
     Surface(
