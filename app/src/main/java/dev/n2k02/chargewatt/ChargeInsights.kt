@@ -19,7 +19,7 @@ internal data class UsualPower(val minutes: Int = 0, val watts: Double = 0.0) {
         private const val MAX_MINUTES = 100_000
         fun decode(text: String?): UsualPower {
             val parts = text?.split(';') ?: return UsualPower()
-            val minutes = parts.getOrNull(0)?.toIntOrNull()?.takeIf { it > 0 } ?: return UsualPower()
+            val minutes = parts.getOrNull(0)?.toIntOrNull()?.takeIf { it in 1..MAX_MINUTES } ?: return UsualPower()
             val watts = parts.getOrNull(1)?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 } ?: return UsualPower()
             return UsualPower(minutes, watts)
         }
@@ -42,19 +42,22 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
     @Synchronized fun observe(reading: BatteryReading, now: Long): String? {
         val watts = reading.powerW
         val key = bucketOf(reading)
-        if (key == null || watts == null) {
+        if (key == null || watts == null || !watts.isFinite() || now < 0) {
             reset()
             return null
         }
         // A pause, a clock jump or another charger starts a new minute; nothing spans it.
         if (key != bucket || now < startedAt || now - startedAt >= MINUTE_MS * 2) {
-            if (key != bucket) reset()
+            // Two warnings must be consecutive observed minutes, not separated by a pause.
+            reset()
             bucket = key
             startedAt = now
             sum = 0.0
             count = 0
         }
-        sum += watts
+        val nextSum = sum + watts
+        if (!nextSum.isFinite() || count == Int.MAX_VALUE) { reset(); return null }
+        sum = nextSum
         count++
         if (now - startedAt >= MINUTE_MS && count >= MIN_SAMPLES) finishMinute(key, now)
         return verdict
@@ -62,16 +65,17 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
 
     private fun finishMinute(key: String, now: Long) {
         val average = sum / count
+        if (!average.isFinite()) { reset(); return }
         val usual = UsualPower.decode(load(key))
         val nativeSlow = if (NativeApp.AVAILABLE) {
             try { NativeApp.chargeMinute(usual.minutes, usual.watts, average, slowMinutes, nativeLearned) }
             catch (_: LinkageError) { -1 }
         } else -1
         if (nativeSlow >= 0) {
-            slowMinutes = nativeSlow
+            slowMinutes = nativeSlow.coerceAtMost(2)
         } else {
             val slow = usual.minutes >= ENOUGH_MINUTES && usual.watts >= MIN_USUAL_WATTS && average < usual.watts * SLOW_SHARE
-            slowMinutes = if (slow) slowMinutes + 1 else 0
+            slowMinutes = if (slow) (slowMinutes + 1).coerceAtMost(2) else 0
         }
         verdict = if (slowMinutes >= 2) String.format(Locale.US,
             "Charging slower than usual: %.1f W now, about %.1f W is normal with this charger type. Try another cable or charger.",
@@ -89,6 +93,9 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
 
     private fun reset() {
         bucket = null
+        startedAt = 0L
+        sum = 0.0
+        count = 0
         slowMinutes = 0
         verdict = null
     }

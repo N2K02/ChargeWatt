@@ -15,7 +15,7 @@ class NativeAppParityTest {
             val w = rng.nextDouble() * 20.0
             val a = rng.nextDouble() * 20.0 - 5.0
             val previous = rng.nextInt(60)
-            val slow = if (n >= 15 && w >= 3.0 && a < w * 0.5) previous + 1 else 0
+            val slow = if (n >= 15 && w >= 3.0 && a < w * 0.5) (previous + 1).coerceAtMost(2) else 0
             assertEquals(slow, NativeApp.chargeMinute(n, w, a, previous, result))
             assertEquals(UsualPower(n, w).learn(a).watts, result[0], 0.0)
         }

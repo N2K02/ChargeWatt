@@ -17,13 +17,14 @@ tap_to Widget display|Automatic refresh
 expect Automatic refresh
 shot 4-widget-display
 back_to Automatic refresh|Widget display
-tap Start on boot
+tap_to Start on boot|Resume widget updates after your phone restarts
 shot 5-start-on-boot
 back_to Start on boot|Widget display
-tap About & updates
-wait 2
+tap_to About & updates|Experimental updates
+expect Experimental updates
 shot 6-updates
-tap Home
+tap_to Home|See these readings on your Home screen
+expect AC charging
 shell dumpsys battery set temp 435
 expect The battery is warm
 shot 7-home-warm

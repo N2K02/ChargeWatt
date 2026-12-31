@@ -100,4 +100,16 @@ class ChargeInsightsTest {
         assertNull(reading(5.0).copy(timeLeftMs = 7_200_000).timeLeftText)
         assertNull(reading(-2.0, mode = ChargeMode.DISCHARGING).timeLeftText)
     }
+
+    @Test fun pausedOrInvalidSampleCannotCompleteAnOldWarning() {
+        val bench = Bench()
+        bench.minutes(30, reading(14.0))
+        assertNull(bench.minutes(1, reading(4.0)))
+        bench.now += 180_000
+        assertNull(bench.learner.observe(reading(4.0), bench.now))
+        assertNull(bench.minutes(1, reading(4.0)))
+        assertNull(bench.learner.observe(reading(Double.NaN), bench.now+1_000))
+        assertNull(bench.learner.observe(reading(4.0), bench.now+2_000))
+        assertEquals(UsualPower(), UsualPower.decode("2147483647;10"))
+    }
 }

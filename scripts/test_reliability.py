@@ -68,6 +68,21 @@ class NavigationTests(unittest.TestCase):
             self.assertFalse(ui.tap_to("Battery details", "Time to full"))
             tap.assert_called_once_with(control)
 
+    def test_updater_and_home_transitions_are_verified_before_warm_battery(self):
+        import ui_tour as ui
+        from pathlib import Path
+        steps = Path(__file__).with_name("ui_tour.txt").read_text()
+        self.assertIn("tap_to About & updates|Experimental updates\nexpect Experimental updates", steps)
+        self.assertIn("tap_to Home|See these readings on your Home screen\nexpect AC charging\nshell dumpsys battery set temp 435", steps)
+        for source, destination in [("About & updates", "Experimental updates"), ("Home", "See these readings on your Home screen")]:
+            control = object()
+            with patch.object(ui, "wait_for", side_effect=[None, control, None, None, control, object()]), patch.object(ui, "tap") as tap:
+                self.assertTrue(ui.tap_to(source, destination))
+                self.assertEqual(tap.call_count, 2)
+            with patch.object(ui, "wait_for", side_effect=[None, control, None] * 3), patch.object(ui, "tap") as tap:
+                self.assertFalse(ui.tap_to(source, destination))
+                self.assertEqual(tap.call_count, 3)
+
     def test_no_tap_when_destination_already_visible(self):
         import ui_tour as ui
         with patch.object(ui, "wait_for", return_value=object()), patch.object(ui, "tap") as tap:

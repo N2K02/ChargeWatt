@@ -55,5 +55,8 @@ public final class NativeProbe extends Instrumentation {
         java.lang.reflect.Method m=bridge.getMethod("chargeMinute",int.class,double.class,double.class,int.class,double[].class);
         check(((Integer)m.invoke(null,15,10.0,4.0,1,result))==2&&result[0]==9.625,"charging minute");
         check(((Integer)m.invoke(null,1,0.0,Double.NaN,0,result))==-1,"nonfinite input");
+        double[] capped=new double[1];
+        java.lang.reflect.Method learner=bridge.getMethod("chargeMinute",int.class,double.class,double.class,int.class,double[].class);
+        check(((Integer)learner.invoke(null,15,10.0,4.0,Integer.MAX_VALUE,capped))==2,"bounded slow-warning evidence");
     }
 }
