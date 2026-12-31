@@ -5,7 +5,7 @@ shell dumpsys battery set temp 300
 launch
 expect AC charging
 shot 1-home-charging
-tap Settings
+tap_to Settings|Widget display
 expect Widget display
 absent Widget and battery settings
 shot 3-settings

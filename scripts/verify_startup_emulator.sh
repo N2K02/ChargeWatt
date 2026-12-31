@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+python3 scripts/test_reliability.py
 PKG=dev.n2k02.chargewatt
 adb install -r "$APK_NAME.apk"
 for attempt in 1 2; do
@@ -21,8 +22,8 @@ for attempt in 1 2; do
     exit 1
   fi
 done
-python3 scripts/reliability.py baseline "$PKG" ui-tour --component "$PKG/.MainActivity"
 python3 scripts/ui_tour.py "$PKG" scripts/ui_tour.txt
+python3 scripts/reliability.py baseline "$PKG" ui-tour --component "$PKG/.MainActivity"
 python3 scripts/reliability.py ui "$PKG" ui-tour --label Quit
 PYTHONPATH=scripts python3 scripts/live_widget.py
 adb shell am start -W -n "$PKG/.MainActivity"
