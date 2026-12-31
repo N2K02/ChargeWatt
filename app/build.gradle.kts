@@ -39,7 +39,7 @@ android {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("dev.n2k02:theme:0.1.21")
-    implementation("dev.n2k02:updater:0.1.0-exp-15094e780544")
+    implementation("dev.n2k02:updater:0.1.0-exp-a75ac468a5bf")
     implementation("androidx.compose.material3:material3:1.6.0-alpha03")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.1")
@@ -53,8 +53,8 @@ tasks.register("verifySharedLibraries") {
     doLast {
         val modules = configurations.getByName("implementation").dependencies
             .filter { it.group == "dev.n2k02" }.associate { it.name to it.version }
-        check(modules["theme"] == "0.1.21" && modules["updater"] == "0.1.0-exp-15094e780544") {
-            "Use approved theme 0.1.21 and updater 0.1.0-exp-15094e780544"
+        check(modules["theme"] == "0.1.21" && modules["updater"] == "0.1.0-exp-a75ac468a5bf") {
+            "Use approved theme 0.1.21 and updater 0.1.0-exp-a75ac468a5bf"
         }
     }
 }
@@ -74,8 +74,8 @@ val verifyComposeMaterial3RuntimeAbi by tasks.registering {
                 .mapNotNull { it.moduleVersion }
             val shared = selected.filter { it.group == "dev.n2k02" && it.name in setOf("theme", "updater") }
                 .associate { it.name to it.version }
-            check(shared == mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-15094e780544")) {
-                "$name resolved shared packages $shared; expected published theme 0.1.21 and updater 0.1.0-exp-15094e780544."
+            check(shared == mapOf("theme" to "0.1.21", "updater" to "0.1.0-exp-a75ac468a5bf")) {
+                "$name resolved shared packages $shared; expected published theme 0.1.21 and updater 0.1.0-exp-a75ac468a5bf."
             }
             val versions = selected.filter { it.group == "androidx.compose.material3" && it.name in setOf("material3", "material3-android") }
             check(versions.any { it.name == "material3" } && versions.all { it.version == expected }) {
@@ -90,10 +90,10 @@ tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
 
 // Immutable artifacts verified by the shared updater/core publication and independent readback.
 // Check original AAR bytes, not an AGP-transformed classes JAR, and enforce the resolved runtime graph.
-val verifiedUpdaterVersion = "0.1.0-exp-15094e780544"
+val verifiedUpdaterVersion = "0.1.0-exp-a75ac468a5bf"
 val verifiedUpdaterSha256 = "f3377ae899420df89815a68bd5febd8afcdb9c44ee3825d44e728d3f9254cbb1"
-val verifiedNetworkCoreVersion = "0.1.0-exp-306c8ac99a78"
-val verifiedNetworkCoreSha256 = "5602c689cbf88cfffab153274d7d4db8236122c77d8dc05c938eb7be9691d381"
+val verifiedNetworkCoreVersion = "0.1.0-exp-0da0bf8b156e"
+val verifiedNetworkCoreSha256 = "274d5549e4918b3be87618b368bcd51a68c9b189e5e4a87ead7b5eaf1c52bcb7"
 val verifySharedUpdateArtifacts = tasks.register("verifySharedUpdateArtifacts") {
     group = "verification"
     doLast {
