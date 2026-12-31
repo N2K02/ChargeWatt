@@ -42,7 +42,9 @@ def find(text):
     # The last match wins: menus and bottom bars come after page content.
     hits = [n for n in nodes() if any(n.get(k, "").startswith(text) for k in ("text", "content-desc"))]
     exact = [n for n in hits if text in (n.get("text"), n.get("content-desc"))]
-    return (exact or hits or [None])[-1]
+    candidates = exact or hits
+    clickable = [n for n in candidates if n.get("clickable") == "true" and n.get("enabled") == "true"]
+    return (clickable or candidates or [None])[-1]
 
 
 def wait_for(text, seconds=12):
@@ -58,6 +60,34 @@ def tap(node):
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
     time.sleep(1)
+
+
+def tap_to(source, destination):
+    # Retry only while the intended destination is absent and the same source is visible.
+    for _ in range(3):
+        if wait_for(destination, 1) is not None:
+            return True
+        control = wait_for(source, 5)
+        if control is None:
+            return False
+        tap(control)
+        if wait_for(destination, 5) is not None:
+            return True
+    return False
+
+
+def back_to(source, destination):
+    # Use the real system Back action. Don't accidentally leave the destination
+    # on a slow emulator: only retry while the previous page is still visible.
+    if wait_for(source, 5) is None:
+        return False
+    for _ in range(3):
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        if wait_for(destination, 8) is not None:
+            return True
+        if wait_for(source, 3) is None:
+            return False
+    return False
 
 
 def scroll():
@@ -99,6 +129,10 @@ def main():
                 fail(f"'{value}' not found")
             if action == "tap":
                 tap(node)
+        elif action == "tap_to":
+            source, destination = value.split("|", 1)
+            if not tap_to(source, destination):
+                fail(f"'{destination}' not shown after tapping '{source}'")
         elif action == "try":
             node = wait_for(value, 3)
             if node is not None:
@@ -109,6 +143,10 @@ def main():
         elif action == "type":
             adb("shell", "input", "text", value.replace(" ", "%s"))
             time.sleep(1)
+        elif action == "back_to":
+            source, destination = value.split("|", 1)
+            if not back_to(source, destination):
+                fail(f"Back did not return from '{source}' to '{destination}'")
         elif action == "back":
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
             time.sleep(1)

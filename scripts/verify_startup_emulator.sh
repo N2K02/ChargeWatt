@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+python3 scripts/test_reliability.py
 PKG=dev.n2k02.chargewatt
 adb install -r "$APK_NAME.apk"
 for attempt in 1 2; do
@@ -22,5 +23,10 @@ for attempt in 1 2; do
   fi
 done
 python3 scripts/ui_tour.py "$PKG" scripts/ui_tour.txt
+python3 scripts/reliability.py baseline "$PKG" ui-tour --component "$PKG/.MainActivity"
+python3 scripts/reliability.py ui "$PKG" ui-tour --label Quit
 PYTHONPATH=scripts python3 scripts/live_widget.py
+adb shell am start -W -n "$PKG/.MainActivity"
+sleep 4
+python3 scripts/reliability.py quit "$PKG" ui-tour --service WidgetPollingService
 echo "PASS: Release-signed APK launched twice and remained alive (API 35)"
