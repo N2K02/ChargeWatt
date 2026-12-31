@@ -10,7 +10,7 @@ val appVersionSuffix = (findProperty("appVersionSuffix") as String?) ?: ""
 android {
     ndkVersion = "28.2.13676358"
     if (providers.gradleProperty("nativeReleaseTest").orNull == "true") testBuildType = "release"
-    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/nativeAppJni"))
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/nativeAppJni").get().asFile)
     namespace = "dev.n2k02.chargewatt"
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
