@@ -112,4 +112,21 @@ class ChargeInsightsTest {
         assertNull(bench.learner.observe(reading(4.0), bench.now+2_000))
         assertEquals(UsualPower(), UsualPower.decode("2147483647;10"))
     }
+    @Test fun fullNativeAccumulatorMatchesFallbackAcrossChargerAndClockChanges() {
+        if (java.lang.Boolean.getBoolean("n2k02.native.required")) assertTrue(NativeApp.AVAILABLE)
+        val a = mutableMapOf<String, String>()
+        val b = mutableMapOf<String, String>()
+        val native = ChargeLearner({ a[it] }, { k,v -> a[k]=v })
+        val kotlin = ChargeLearner({ b[it] }, { k,v -> b[k]=v }, useNative = false)
+        val rng = java.util.Random(42)
+        var now = 0L
+        repeat(6000) { i ->
+            now += when { i % 191 == 0 -> 120_000L; i % 149 == 0 -> -90_000L; else -> rng.nextInt(2000).toLong() }
+            val source = if (i % 1800 < 1600) PowerSource.USB else PowerSource.AC
+            val watts = if (i % 83 == 0) Double.NaN else if (i % 3600 < 2400) 14.0 else 4.0
+            val sample = reading(watts, source = source, mode = if (i % 701 == 0) ChargeMode.DISCHARGING else ChargeMode.CHARGING)
+            assertEquals(kotlin.observe(sample, now), native.observe(sample, now))
+            assertEquals(b, a)
+        }
+    }
 }

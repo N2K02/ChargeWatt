@@ -30,7 +30,8 @@ internal data class UsualPower(val minutes: Int = 0, val watts: Double = 0.0) {
  * Learns this phone's usual charging power from one-minute averages, on the phone only.
  * Charging slows as the battery fills, so each charger type is compared within the same range.
  */
-internal class ChargeLearner(private val load: (String) -> String?, private val save: (String, String) -> Unit) {
+internal class ChargeLearner(private val load: (String) -> String?, private val save: (String, String) -> Unit,
+                             private val useNative: Boolean = true) {
     private var bucket: String? = null
     private var startedAt = 0L
     private var sum = 0.0
@@ -38,6 +39,7 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
     private var slowMinutes = 0
     private var verdict: String? = null
     private val nativeLearned by lazy { DoubleArray(1) }
+    private val nativeSample by lazy { DoubleArray(2) }
 
     @Synchronized fun observe(reading: BatteryReading, now: Long): String? {
         val watts = reading.powerW
@@ -45,6 +47,26 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
         if (key == null || watts == null || !watts.isFinite() || now < 0) {
             reset()
             return null
+        }
+        // Native owns the complete bounded minute accumulator and its temporal reset decision.
+        // Persistence, charger identity and warning strings stay in the Android layer.
+        if (useNative && NativeApp.AVAILABLE) {
+            val status = try {
+                NativeApp.chargeSample(now, startedAt, count, sum, watts, key == bucket, nativeSample)
+            } catch (_: LinkageError) { -2 }
+            if (status == -1) { reset(); return null }
+            if (status in 0..3 && nativeSample[0].isFinite() &&
+                nativeSample[1] in 1.0..Int.MAX_VALUE.toDouble() && nativeSample[1] == nativeSample[1].toInt().toDouble()) {
+                if (status and 1 != 0) {
+                    reset()
+                    bucket = key
+                    startedAt = now
+                }
+                sum = nativeSample[0]
+                count = nativeSample[1].toInt()
+                if (status and 2 != 0) finishMinute(key, now)
+                return verdict
+            }
         }
         // A pause, a clock jump or another charger starts a new minute; nothing spans it.
         if (key != bucket || now < startedAt || now - startedAt >= MINUTE_MS * 2) {
@@ -67,7 +89,7 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
         val average = sum / count
         if (!average.isFinite()) { reset(); return }
         val usual = UsualPower.decode(load(key))
-        val nativeSlow = if (NativeApp.AVAILABLE) {
+        val nativeSlow = if (useNative && NativeApp.AVAILABLE) {
             try { NativeApp.chargeMinute(usual.minutes, usual.watts, average, slowMinutes, nativeLearned) }
             catch (_: LinkageError) { -1 }
         } else -1

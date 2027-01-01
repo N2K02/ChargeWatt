@@ -6,5 +6,6 @@ public final class NativeApp {
     public static final boolean AVAILABLE;
     static { boolean ok; try { System.loadLibrary("n2k02_app_native"); ok = true; }
         catch (LinkageError | SecurityException e) { ok = false; } AVAILABLE = ok; }
+    public static native int chargeSample(long now, long started, int count, double sum, double watts, boolean sameBucket, double[] state);
     public static native int chargeMinute(int minutes, double watts, double average, int slow, double[] learned);
 }

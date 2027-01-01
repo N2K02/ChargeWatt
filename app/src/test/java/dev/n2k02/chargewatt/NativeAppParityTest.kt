@@ -23,4 +23,16 @@ class NativeAppParityTest {
         assertEquals(-1, NativeApp.chargeMinute(1, 0.0, Double.NaN, 0, result))
         assertEquals(-1, NativeApp.chargeMinute(1, 0.0, 1.0, 0, DoubleArray(0)))
     }
+    @Test fun sampleFlagsAndMalformedState() {
+        if (java.lang.Boolean.getBoolean("n2k02.native.required")) assertTrue(NativeApp.AVAILABLE)
+        assumeTrue(NativeApp.AVAILABLE)
+        val state = DoubleArray(2)
+        assertEquals(2, NativeApp.chargeSample(60_000,0,4,20.0,5.0,true,state))
+        assertArrayEquals(doubleArrayOf(25.0,5.0),state,0.0)
+        assertEquals(1, NativeApp.chargeSample(120_000,0,59,295.0,6.0,true,state))
+        assertArrayEquals(doubleArrayOf(6.0,1.0),state,0.0)
+        assertEquals(-1, NativeApp.chargeSample(0,0,Int.MAX_VALUE,1.0,2.0,true,state))
+        assertEquals(-1, NativeApp.chargeSample(0,0,0,0.0,Double.NaN,true,state))
+        assertEquals(-1, NativeApp.chargeSample(0,0,0,0.0,5.0,true,DoubleArray(1)))
+    }
 }
