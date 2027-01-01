@@ -152,7 +152,7 @@ internal data class WidgetVisual(val primary: String, val secondary: String, val
     val draining: Boolean, val description: String)
 
 /** The synchronized WidgetUpdater owns this one-entry cache. No timers, disk or global font state. */
-internal class WidgetVisualCache {
+internal class WidgetVisualCache(private val useNative: Boolean = true) {
     private var previous: BatteryReading? = null
     private var previousUnit: String? = null
     private var cached: WidgetVisual? = null
@@ -161,9 +161,20 @@ internal class WidgetVisualCache {
         val old = previous
         val known = cached
         if (old != null && known != null && unit == previousUnit && value.level == old.level &&
-            java.util.Objects.equals(value.currentMa, old.currentMa) && java.util.Objects.equals(value.powerW, old.powerW) &&
-            java.util.Objects.equals(value.voltageV, old.voltageV) && java.util.Objects.equals(value.temperatureC, old.temperatureC) &&
-            value.mode == old.mode && value.source == old.source) return known
+            value.mode == old.mode && value.source == old.source) {
+            val exact = java.util.Objects.equals(value.currentMa, old.currentMa) &&
+                java.util.Objects.equals(value.powerW, old.powerW) &&
+                java.util.Objects.equals(value.voltageV, old.voltageV) &&
+                java.util.Objects.equals(value.temperatureC, old.temperatureC)
+            // The native gate only skips formatting when every visible and accessibility number
+            // provably stays in its old display bucket. Near boundaries, format normally.
+            val equivalent = !exact && useNative && NativeApp.AVAILABLE && try {
+                NativeApp.widgetEquivalent(number(old.currentMa), number(value.currentMa),
+                    number(old.powerW), number(value.powerW), number(old.voltageV), number(value.voltageV),
+                    number(old.temperatureC), number(value.temperatureC))
+            } catch (_: LinkageError) { false }
+            if (exact || equivalent) return known
+        }
         val temperature = WidgetTextPolicy.temperature(value)
         val level = WidgetTextPolicy.level(value)
         val visual = WidgetVisual(WidgetTextPolicy.primary(value, unit), WidgetTextPolicy.secondary(value, unit),
@@ -174,6 +185,13 @@ internal class WidgetVisualCache {
         previousUnit = unit
         cached = visual
         return visual
+    }
+
+    // NaN exclusively means missing to JNI; unsupported nonfinite real sensor values fail closed.
+    private fun number(value: Double?): Double = when {
+        value == null -> Double.NaN
+        value.isFinite() -> value
+        else -> Double.POSITIVE_INFINITY
     }
 
     fun clear() { previous = null; previousUnit = null; cached = null }
@@ -253,7 +271,7 @@ object WidgetUpdater {
         val styleKey = "$theme|border=$showBorder"
         val visual = visualCache.resolve(value, unit)
         // Watch exact strings, icon, contrast and accessibility description. No
-        // formatter/RemoteViews allocation when unchanged raw sensor values repeat.
+        // formatter/RemoteViews allocation when readings provably render identically.
         if (!force && ids.all { visual == fingerprints[it] && themes[it] == styleKey }) return value
         val now = SystemClock.elapsedRealtime()
         val full = mutableListOf<Int>()

@@ -25,3 +25,8 @@ JNIEXPORT jint JNICALL Java_dev_n2k02_chargewatt_NativeApp_normalizeBattery(JNIE
  if(result>=0)(*env)->SetDoubleArrayRegion(env,out,0,6,values);
  return (*env)->ExceptionCheck(env)?-1:result;
 }
+
+extern int32_t widget_visual_equivalent(double,double,double,double,double,double,double,double);
+JNIEXPORT jboolean JNICALL Java_dev_n2k02_chargewatt_NativeApp_widgetEquivalent(JNIEnv *env,jclass cls,jdouble a,jdouble b,jdouble c,jdouble d,jdouble e,jdouble f,jdouble g,jdouble h){
+ (void)env;(void)cls;return widget_visual_equivalent(a,b,c,d,e,f,g,h)?JNI_TRUE:JNI_FALSE;
+}

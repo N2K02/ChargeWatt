@@ -90,3 +90,59 @@ pub unsafe extern "C" fn normalize_battery_sample(level:i32,scale:i32,ua:i32,mv:
     #[test]fn normal_and_multi_source(){let (flags,v)=normalize_battery(40,100,-900000,5000,435,10,2,7);assert_eq!(flags,48);assert_eq!(v,[40.,-900.,5.,-4.5,43.5,10.]);}
     #[test]fn extreme_scale_and_missing_fields(){let(f,v)=normalize_battery(i32::MAX,1,i32::MIN,0,i32::MIN,-1,3,0);assert_eq!(f,1);assert_eq!(v[0],100.);assert!(v[1..].iter().all(|v|v.is_nan()));let(f,v)=normalize_battery(-1,0,20_000_001,5000,0,0,5,8);assert_eq!(f,66);assert!(v[0].is_nan()&&v[1].is_nan()&&v[3].is_nan());assert_eq!(v[2],5.);}
 }
+
+// Widget equivalence only proves reuse; Java retains formatting and exact visual authority.
+// Never approximate a value near a half-rounding boundary or at a display-unit transition.
+fn same_number(a:f64,b:f64,scale:f64)->bool {
+    if a.is_nan()||b.is_nan(){return a.is_nan()&&b.is_nan();}
+    if !a.is_finite()||!b.is_finite(){return false;}
+    if a.to_bits()==b.to_bits(){return true;}
+    // Preserve signs including zero (accessibility text/status and colour use actual sign).
+    if a.is_sign_negative()!=b.is_sign_negative() || (a==0.)!=(b==0.) {return false;}
+    fn bucket(value:f64,scale:f64)->Option<i64>{
+        let v=value.abs()*scale;
+        if !v.is_finite()||v>100_000_000. {return None;}
+        let base=v as i64;
+        let fraction=v-base as f64;
+        // Much larger than IEEE multiplication/shortest-decimal representation error.
+        // Conservative near every half step, including negative temperature ties.
+        if (fraction-0.5).abs() <= 1e-9*(1.+v) {return None;}
+        Some(base+i64::from(fraction>0.5))
+    }
+    match (bucket(a,scale),bucket(b,scale)){(Some(x),Some(y))=>x==y,_=>false}
+}
+fn current_bucket(value:f64)->i32{let v=value.abs();if v>=10000.{2}else if v>=1000.{1}else{0}}
+fn power_bucket(value:f64)->i32{let v=value.abs();if v>=100.{2}else if v>=10.{1}else{0}}
+fn widget_equiv(old_ma:f64,new_ma:f64,old_w:f64,new_w:f64,old_v:f64,new_v:f64,old_t:f64,new_t:f64)->bool{
+    // Signed accessibility uses whole mA and two decimal W regardless of the selected primary unit.
+    if !same_number(old_ma,new_ma,1.)||!same_number(old_w,new_w,100.)||
+       !same_number(old_v,new_v,100.)||!same_number(old_t,new_t,1.){return false;}
+    let m=current_bucket(old_ma);
+    let w=power_bucket(old_w);
+    if m!=current_bucket(new_ma)||w!=power_bucket(new_w){return false;}
+    // Current's alternate A text divides by 1000 before formatting, so check it separately.
+    let ma_ok=match m {1=>same_number(old_ma/1000.,new_ma/1000.,100.),2=>same_number(old_ma/1000.,new_ma/1000.,10.),_=>true};
+    let w_ok=match w {1=>same_number(old_w,new_w,10.),2=>same_number(old_w,new_w,1.),_=>true};
+    ma_ok&&w_ok
+}
+#[unsafe(no_mangle)]pub extern "C" fn widget_visual_equivalent(a:f64,b:f64,c:f64,d:f64,e:f64,f:f64,g:f64,h:f64)->i32{
+    i32::from(widget_equiv(a,b,c,d,e,f,g,h))
+}
+#[cfg(test)]mod widget_equivalence_tests{
+    use super::*;
+    #[test]fn stable_jitter_and_missing_values(){
+        assert!(widget_equiv(900.,900.01,4.5,4.5001,5.,5.001,30.,30.01));
+        assert!(widget_equiv(f64::NAN,f64::NAN,4.5,4.501,5.,5.001,30.,30.01));
+        assert!(!widget_equiv(f64::NAN,0.,4.5,4.501,5.,5.001,30.,30.01));
+        assert!(!widget_equiv(f64::INFINITY,f64::INFINITY,4.5,4.501,5.,5.001,30.,30.01));
+    }
+    #[test]fn formatting_sign_and_boundaries_never_suppressed(){
+        for (a,b) in [(999.999,1000.),(9999.999,10000.),(-0.001,0.001),(900.49,900.5),(900.5,900.500001),(-0.,0.)] {
+            assert!(!widget_equiv(a,b,4.5,4.5,5.,5.,30.,30.),"{a} {b}");
+        }
+        assert!(!widget_equiv(900.,900.,9.999,10.,5.,5.,30.,30.));
+        assert!(!widget_equiv(900.,900.,10.049,10.051,5.,5.,30.,30.));
+        assert!(!widget_equiv(900.,900.,4.5,4.5,5.004,5.005,30.,30.));
+        assert!(!widget_equiv(900.,900.,4.5,4.5,5.,5.,-30.49,-30.5));
+    }
+}

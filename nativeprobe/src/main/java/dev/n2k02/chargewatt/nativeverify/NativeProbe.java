@@ -77,6 +77,10 @@ public final class NativeProbe extends Instrumentation {
         check(((Integer)sample.invoke(null,60000L,0L,4,20.0,5.0,true,state))==2 && state[0]==25.0 && state[1]==5.0,"completed minute accumulation");
         check(((Integer)sample.invoke(null,120000L,0L,59,295.0,6.0,true,state))==1 && state[0]==6.0 && state[1]==1.0,"paused minute reset");
         check(((Integer)sample.invoke(null,0L,0L,Integer.MAX_VALUE,1.0,2.0,true,state))==-1,"overflowed sample count rejected");
+        java.lang.reflect.Method visual=bridge.getMethod("widgetEquivalent",double.class,double.class,double.class,double.class,double.class,double.class,double.class,double.class);
+        check((Boolean)visual.invoke(null,900.0,900.01,4.5,4.5001,5.0,5.001,30.0,30.01),"native stable visual equivalence");
+        check(!(Boolean)visual.invoke(null,999.99,1000.0,4.5,4.5,5.0,5.0,30.0,30.0),"native unit transition must render");
+        check(!(Boolean)visual.invoke(null,-.001,.001,4.5,4.5,5.0,5.0,30.0,30.0),"native sign change must render");
         java.lang.reflect.Method snapshot=bridge.getMethod("normalizeBattery",int.class,int.class,int.class,int.class,int.class,int.class,int.class,int.class,double[].class);
         double[] normalized=new double[6];
         check(((Integer)snapshot.invoke(null,40,100,-900000,5000,435,10,2,7,normalized))==48 && java.util.Arrays.equals(normalized,new double[]{40,-900,5,-4.5,43.5,10}),"actual native battery snapshot normalization");
