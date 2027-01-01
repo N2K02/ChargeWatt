@@ -87,7 +87,8 @@ class WidgetVisualContractTest {
         assertTrue(settings.contains("getBoolean(KEY_BORDER, true)"))
         assertTrue(settings.contains("putBoolean(KEY_BORDER, value)"))
         assertTrue(screen.contains("theme == \"compact\""))
-        assertTrue(screen.contains("Text(\"Widget border\")"))
+        assertTrue(screen.contains("N2K02SettingsToggleRow(title = \"Widget border\""))
+        assertTrue(screen.contains("checked = showBorder, onCheckedChange = { enabled ->"))
         assertTrue(screen.contains("ChargeWattSettings.setShowBorder(context, enabled)"))
     }
 
