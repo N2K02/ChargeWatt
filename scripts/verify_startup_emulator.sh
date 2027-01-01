@@ -4,6 +4,10 @@ python3 scripts/test_reliability.py
 python3 scripts/test_system_palette.py
 PKG=dev.n2k02.chargewatt
 adb install -r "$APK_NAME.apk"
+# Preserve the previous manual-only host permission set after the shared updater repin.
+permission_dump=$(adb shell dumpsys package "$PKG")
+! grep -q 'android.permission.POST_NOTIFICATIONS' <<< "$permission_dump"
+! grep -q 'moe.shizuku.manager.permission.API_V23' <<< "$permission_dump"
 for attempt in 1 2; do
   echo "chargeWatt release startup attempt $attempt"
   adb shell am force-stop "$PKG" || true
