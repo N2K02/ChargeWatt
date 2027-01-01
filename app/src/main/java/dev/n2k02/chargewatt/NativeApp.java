@@ -12,4 +12,7 @@ public final class NativeApp {
     public static native int normalizeBattery(int level, int scale, int currentUa, int voltageMv, int tempTenths, int cycles, int status, int plugged, double[] output);
     public static native int chargeSample(long now, long started, int count, double sum, double watts, boolean sameBucket, double[] state);
     public static native int chargeMinute(int minutes, double watts, double average, int slow, double[] learned);
+    public static native long refreshDecision(int saved, boolean automatic, boolean saver, long previous, double oldPower, int seconds, long current, double power);
+    public static native int chargeBucket(int mode, int source, int level, boolean present);
+    public static native int chargeInsight(int mode, double temp);
 }

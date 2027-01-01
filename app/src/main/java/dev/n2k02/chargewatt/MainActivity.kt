@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     private val latest = mutableStateOf<BatteryReading?>(null)
     private val insight = mutableStateOf<String?>(null)
     private val pace = RefreshPace()
+    private var nativePaceReported = false
     private var batteryReceiverRegistered = false
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -189,9 +190,14 @@ class MainActivity : ComponentActivity() {
                             previousFailure = failure
                         }
                     }
-                    delay(pace.next(ChargeWattSettings.interval(this@MainActivity),
+                    val next = pace.next(ChargeWattSettings.interval(this@MainActivity),
                         ChargeWattSettings.automaticRefresh(this@MainActivity),
-                        ChargeInsights.batterySaver(this@MainActivity), latest.value) * 1000L)
+                        ChargeInsights.batterySaver(this@MainActivity), latest.value)
+                    if (!nativePaceReported && pace.nativeApplied) {
+                        nativePaceReported = true
+                        Log.i(TAG, "Native refresh policy active")
+                    }
+                    delay(next * 1000L)
                 }
             }
         }

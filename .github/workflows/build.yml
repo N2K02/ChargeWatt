@@ -85,25 +85,22 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/experimental_naming.py --self-test
           python3 .github/scripts/experimental_naming.py "$GITHUB_REPOSITORY" "$APP" "$GITHUB_RUN_NUMBER" "$PR_NUMBER"
-      - name: Generate commit changelog for updater
-        env:
-          PR_BASE_SHA: "${{ github.event.pull_request.base.sha }}"
+      - name: Generate curated release notes for updater
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$PR_BASE_SHA" ]; then
-            range="$PR_BASE_SHA..HEAD"
-          else
-            previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
-            if [ -n "$previous" ]; then range="$previous..HEAD"
-            else range="HEAD"; fi
-          fi
-          if [ "$range" = HEAD ]; then
-            git log -n 30 --pretty=format:'- %s' HEAD > release-notes.md
-          else
-            git log -n 30 --pretty=format:'- %s' "$range" > release-notes.md
-          fi
-          if [ ! -s release-notes.md ]; then echo '- Maintenance and improvements' > release-notes.md; fi
-          printf '\nVersion code: %s\n' "$VERSION_CODE" >> release-notes.md
+          channel=Stable
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then channel=Experimental; fi
+          changes=$(python3 .github/scripts/release_notes.py RELEASE_NOTES.md "$channel")
+          {
+            echo "## $APP $VERSION$VERSION_SUFFIX"
+            echo "Version code: $VERSION_CODE"
+            echo
+            echo "### What's new"
+            echo "$changes"
+            echo
+            echo "### Install"
+            echo "Download the signed APK below and install it on your Android device."
+          } > release-notes.md
           cat release-notes.md
       - name: Test, lint, build
         env:

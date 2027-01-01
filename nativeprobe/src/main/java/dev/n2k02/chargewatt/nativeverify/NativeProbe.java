@@ -72,6 +72,13 @@ public final class NativeProbe extends Instrumentation {
         double[] capped=new double[1];
         java.lang.reflect.Method learner=bridge.getMethod("chargeMinute",int.class,double.class,double.class,int.class,double[].class);
         check(((Integer)learner.invoke(null,15,10.0,4.0,Integer.MAX_VALUE,capped))==2,"bounded slow-warning evidence");
+        java.lang.reflect.Method pace=bridge.getMethod("refreshDecision",int.class,boolean.class,boolean.class,long.class,double.class,int.class,long.class,double.class);
+        long pair=(Long)pace.invoke(null,1,true,false,1L,10.0,1,1L,10.5);
+        check((pair >>> 32)==2&&(int)pair==2,"native adaptive refresh");
+        pair=(Long)pace.invoke(null,1,true,true,1L,10.0,4,1L,10.0);
+        check((pair >>> 32)==1&&(int)pair==10,"native saver refresh");
+        check(((Integer)bridge.getMethod("chargeBucket",int.class,int.class,int.class,boolean.class).invoke(null,0,3,80,true))==8,"native charger bucket");
+        check(((Integer)bridge.getMethod("chargeInsight",int.class,double.class).invoke(null,0,42.0))==1,"native thermal insight");
         java.lang.reflect.Method sample=bridge.getMethod("chargeSample",long.class,long.class,int.class,double.class,double.class,boolean.class,double[].class);
         double[] state=new double[2];
         check(((Integer)sample.invoke(null,60000L,0L,4,20.0,5.0,true,state))==2 && state[0]==25.0 && state[1]==5.0,"completed minute accumulation");

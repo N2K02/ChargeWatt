@@ -43,7 +43,7 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
 
     @Synchronized fun observe(reading: BatteryReading, now: Long): String? {
         val watts = reading.powerW
-        val key = bucketOf(reading)
+        val key = bucketOf(reading, useNative)
         if (key == null || watts == null || !watts.isFinite() || now < 0) {
             reset()
             return null
@@ -129,24 +129,34 @@ internal class ChargeLearner(private val load: (String) -> String?, private val 
         private const val MIN_USUAL_WATTS = 3.0
         private const val SLOW_SHARE = 0.5
 
-        fun bucketOf(reading: BatteryReading): String? {
+        private val keys = listOf(PowerSource.AC,PowerSource.USB,PowerSource.WIRELESS).flatMap { source ->
+            listOf("low","mid","high").map { range -> "usual_${source}_$range" }
+        }
+
+        fun bucketOf(reading: BatteryReading, native: Boolean = true): String? {
             val level = reading.level ?: return null
-            if (reading.mode != ChargeMode.CHARGING ||
-                reading.source !in setOf(PowerSource.AC, PowerSource.USB, PowerSource.WIRELESS)) return null
-            val range = when { level < 50 -> "low"; level < 80 -> "mid"; else -> "high" }
-            return "usual_${reading.source}_$range"
+            if (native && NativeApp.AVAILABLE) {
+                val code = try { NativeApp.chargeBucket(reading.mode.ordinal,reading.source.ordinal,level,true) }
+                    catch (_: LinkageError) { -2 }
+                if (code == -1) return null
+                if (code in keys.indices) return keys[code]
+            }
+            if (reading.mode != ChargeMode.CHARGING || reading.source.ordinal !in 1..3) return null
+            val range = when { level < 50 -> 0; level < 80 -> 1; else -> 2 }
+            return keys[(reading.source.ordinal-1)*3+range]
         }
     }
 }
 
 /** The one thing worth saying right now, or null. Heat explains slow charging better than a cable does. */
-internal fun insightFor(reading: BatteryReading?, learned: String?): String? {
+internal fun insightFor(reading: BatteryReading?, learned: String?, native: Boolean = true): String? {
     if (reading == null) return null
-    val hot = reading.temperatureC?.let { it >= 42.0 } == true
-    return when {
-        hot && reading.mode == ChargeMode.CHARGING ->
+    val nativeReason = if (native && NativeApp.AVAILABLE) try { NativeApp.chargeInsight(reading.mode.ordinal,reading.temperatureC ?: Double.NaN) } catch (_: LinkageError) { -1 } else -1
+    val reason = if (nativeReason in 0..2) nativeReason else if ((reading.temperatureC ?: Double.NaN) >= 42.0) { if (reading.mode == ChargeMode.CHARGING) 1 else 2 } else 0
+    return when (reason) {
+        1 ->
             "The battery is warm (${reading.tempText}), so Android may slow charging down. Moving it off soft surfaces helps."
-        hot -> "The battery is warm (${reading.tempText}). Closing heavy apps helps it cool."
+        2 -> "The battery is warm (${reading.tempText}). Closing heavy apps helps it cool."
         else -> learned
     }
 }
@@ -155,26 +165,41 @@ internal fun insightFor(reading: BatteryReading?, learned: String?): String? {
  * Automatic refresh: the saved interval stays the fastest pace, used while readings move. Steady
  * readings double the wait, up to five seconds, and battery saver uses ten.
  */
-internal class RefreshPace {
+internal class RefreshPace(private val useNative: Boolean = true) {
     private var seconds = 0
-    private var last: BatteryReading? = null
+    private var previous = -1L
+    var nativeApplied = false
+        private set
+    private var previousPower = 0.0
 
     @Synchronized fun next(saved: Int, automatic: Boolean, saver: Boolean, reading: BatteryReading?): Int {
-        val previous = last
-        last = reading
+        // Encode all original comparison fields, including nullable level/power.
+        // Int level spans all signed values; a separate presence bit distinguishes null.
+        val current = reading?.let {
+            val levelBits = if (it.level == null) 0L else (1L shl 32) or (it.level.toLong() and 0xffffffffL)
+            (levelBits shl 6) or (it.mode.ordinal.toLong() shl 4) or (it.source.ordinal.toLong() shl 1) or
+                (if (it.powerW == null) 0L else 1L)
+        } ?: -1L
+        val power = reading?.powerW ?: 0.0
+        val old = previous
+        val oldPower = previousPower
+        previous = current
+        previousPower = power
+        if (useNative && NativeApp.AVAILABLE) {
+            val pair = try { NativeApp.refreshDecision(saved,automatic,saver,old,oldPower,seconds,current,power) }
+                catch (_: LinkageError) { -1L }
+            if (pair >= 0) {
+                nativeApplied = true
+                seconds = (pair ushr 32).toInt()
+                return pair.toInt()
+            }
+        }
         if (!automatic) return saved.also { seconds = it }
         if (saver) return maxOf(saved, SAVER_SECONDS).also { seconds = saved }
-        seconds = if (steady(previous, reading)) (maxOf(seconds, saved) * 2).coerceAtMost(maxOf(saved, STEADY_SECONDS))
-            else saved
+        val steady = old >= 0 && old == current && (current and 1L == 0L ||
+            abs(oldPower - power) <= maxOf(0.2,abs(oldPower)*0.05))
+        seconds = if (steady) (maxOf(seconds,saved).toLong()*2L).coerceAtMost(maxOf(saved,STEADY_SECONDS).toLong()).toInt() else saved
         return seconds
-    }
-
-    private fun steady(before: BatteryReading?, now: BatteryReading?): Boolean {
-        if (before == null || now == null) return false
-        if (before.mode != now.mode || before.source != now.source || before.level != now.level) return false
-        val a = before.powerW ?: return now.powerW == null
-        val b = now.powerW ?: return false
-        return abs(a - b) <= maxOf(0.2, abs(a) * 0.05)
     }
 
     companion object {

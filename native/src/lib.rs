@@ -146,3 +146,59 @@ fn widget_equiv(old_ma:f64,new_ma:f64,old_w:f64,new_w:f64,old_v:f64,new_v:f64,ol
         assert!(!widget_equiv(900.,900.,4.5,4.5,5.,5.,-30.49,-30.5));
     }
 }
+
+// Policy state used by both Activity and widget. Two exact primitive words keep
+// the previous sample identity/power, instead of retaining the full reading object.
+// Identity -1: missing reading; otherwise mode/source/level and presence bit.
+fn refresh_pace(saved:i32, automatic:bool, saver:bool, previous:i64, previous_power:f64, seconds:i32,
+                current:i64,current_power:f64)->Option<(i32,i32)> {
+    if saved<=0||seconds<0||previous < -1||current < -1{return None}
+    if !automatic{return Some((saved,saved))}
+    if saver{return Some((saved.max(10),saved))}
+    let steady=previous>=0&&previous==current&&
+        (current&1==0 || (previous_power-current_power).abs()<=0.2f64.max(previous_power.abs()*0.05));
+    let next=if steady{seconds.max(saved).saturating_mul(2).min(saved.max(5))}else{saved};
+    Some((next,next))
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn refresh_decision(saved:i32,automatic:i32,saver:i32,previous:i64,previous_power:f64,seconds:i32,
+    current:i64,current_power:f64)->i64 {
+    if !(0..=1).contains(&automatic)||!(0..=1).contains(&saver){return -1}
+    match refresh_pace(saved,automatic==1,saver==1,previous,previous_power,seconds,current,current_power) {
+        Some((next,state))=>(i64::from(state)<<32)|i64::from(next),None=>-1
+    }
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn charge_bucket(mode:i32,source:i32,level:i32,present:i32)->i32 {
+    if present!=1||mode!=0||!(1..=3).contains(&source){return -1}
+    (source-1)*3+if level<50{0}else if level<80{1}else{2}
+}
+#[unsafe(no_mangle)]
+pub extern "C" fn charge_insight(mode:i32,temp:f64)->i32 {
+    if temp>=42.0{if mode==0{1}else{2}}else{0}
+}
+#[cfg(test)]
+mod policy_tests{
+    use super::*;
+    #[test] fn refresh_boundaries(){
+        assert_eq!(refresh_pace(1,true,false,-1,0.0,0,1,10.0),Some((1,1)));
+        assert_eq!(refresh_pace(1,true,false,1,10.0,1,1,10.5),Some((2,2)));
+        assert_eq!(refresh_pace(1,true,false,1,10.0,2,1,10.51),Some((1,1)));
+        assert_eq!(refresh_pace(1,true,false,0,0.0,4,0,0.0),Some((5,5)));
+        assert_eq!(refresh_pace(1,true,false,1,f64::NAN,4,1,f64::NAN),Some((1,1)));
+        assert_eq!(refresh_pace(1,true,true,1,10.0,4,1,10.0),Some((10,1)));
+        assert_eq!(refresh_pace(1,false,true,1,10.0,4,1,10.0),Some((1,1)));
+        assert_eq!(refresh_pace(i32::MAX,true,false,0,0.0,i32::MAX,0,0.0),Some((i32::MAX,i32::MAX)));
+        assert_eq!(refresh_pace(0,true,false,0,0.0,0,0,0.0),None);
+    }
+    #[test] fn classify(){
+        assert_eq!(charge_bucket(0,1,49,1),0);
+        assert_eq!(charge_bucket(0,2,50,1),4);
+        assert_eq!(charge_bucket(0,3,80,1),8);
+        assert_eq!(charge_bucket(1,3,80,1),-1);
+        assert_eq!(charge_bucket(0,1,0,0),-1);
+        assert_eq!(charge_insight(0,42.0),1);
+        assert_eq!(charge_insight(1,42.0),2);
+        assert_eq!(charge_insight(0,f64::NAN),0);
+    }
+}

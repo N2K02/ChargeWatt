@@ -30,3 +30,15 @@ extern int32_t widget_visual_equivalent(double,double,double,double,double,doubl
 JNIEXPORT jboolean JNICALL Java_dev_n2k02_chargewatt_NativeApp_widgetEquivalent(JNIEnv *env,jclass cls,jdouble a,jdouble b,jdouble c,jdouble d,jdouble e,jdouble f,jdouble g,jdouble h){
  (void)env;(void)cls;return widget_visual_equivalent(a,b,c,d,e,f,g,h)?JNI_TRUE:JNI_FALSE;
 }
+
+extern int64_t refresh_decision(int32_t,int32_t,int32_t,int64_t,double,int32_t,int64_t,double);
+extern int32_t charge_bucket(int32_t,int32_t,int32_t,int32_t),charge_insight(int32_t,double);
+JNIEXPORT jlong JNICALL Java_dev_n2k02_chargewatt_NativeApp_refreshDecision(JNIEnv *env,jclass c,jint saved,jboolean automatic,jboolean saver,jlong previous,jdouble old,jint seconds,jlong current,jdouble power) {
+    (void)env;(void)c;return refresh_decision(saved,automatic,saver,previous,old,seconds,current,power);
+}
+JNIEXPORT jint JNICALL Java_dev_n2k02_chargewatt_NativeApp_chargeBucket(JNIEnv *env,jclass c,jint mode,jint source,jint level,jboolean present) {
+    (void)env;(void)c;return charge_bucket(mode,source,level,present);
+}
+JNIEXPORT jint JNICALL Java_dev_n2k02_chargewatt_NativeApp_chargeInsight(JNIEnv *env,jclass c,jint mode,jdouble temp) {
+    (void)env;(void)c;return charge_insight(mode,temp);
+}

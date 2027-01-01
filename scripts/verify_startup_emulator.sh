@@ -11,6 +11,7 @@ for attempt in 1 2; do
   adb shell am start -W -n "$PKG/.MainActivity"
   sleep 8
   adb logcat -d -v time > startup-logcat.txt
+  grep -F "Native refresh policy active" startup-logcat.txt || { echo "Real dashboard did not use native refresh policy"; exit 1; }
   if grep -A20 "FATAL EXCEPTION" startup-logcat.txt | grep -F "Process: $PKG"; then
     echo "::error::Release APK crashed on startup"
     grep -A35 "FATAL EXCEPTION" startup-logcat.txt | tail -80 || true

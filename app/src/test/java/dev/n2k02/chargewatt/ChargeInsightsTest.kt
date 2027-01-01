@@ -129,4 +129,23 @@ class ChargeInsightsTest {
             assertEquals(b, a)
         }
     }
+    @Test fun nativePaceAndClassificationMatchPortable() {
+        if (java.lang.Boolean.getBoolean("n2k02.native.required")) assertTrue(NativeApp.AVAILABLE)
+        val a=RefreshPace()
+        val b=RefreshPace(false)
+        val rng=java.util.Random(431)
+        repeat(20000) { i ->
+            val sample=reading(if(i%71==0) Double.NaN else if(i%31==0) 12.0 else 10.0,
+                source=PowerSource.entries[(i/100)%PowerSource.entries.size],
+                mode=ChargeMode.entries[(i/200)%ChargeMode.entries.size],
+                temp=if(i%83==0) 42.0 else 25.0).copy(level=if(i%97==0) null else (i/20)%101,
+                powerW=if(i%101==0) null else if(i%71==0) Double.NaN else if(i%31==0) 12.0 else 10.0)
+            val saved=1+rng.nextInt(10)
+            val auto=i%43!=0
+            val saver=i%53==0
+            assertEquals(b.next(saved,auto,saver,sample.takeUnless { i%109==0 }),a.next(saved,auto,saver,sample.takeUnless { i%109==0 }))
+            assertEquals(ChargeLearner.bucketOf(sample,false),ChargeLearner.bucketOf(sample))
+            assertEquals(insightFor(sample,"learned",false),insightFor(sample,"learned"))
+        }
+    }
 }
