@@ -125,15 +125,19 @@ class PerformanceContractTest {
         assertTrue(updater.contains("N2K02/ChargeWatt"))
         assertTrue(updater.contains("onHostResume(activity, installGuard)"))
     }
-    @Test fun bothDashboardsSharePaletteWithoutDuplicateHeaders() {
+    @Test fun bothDashboardsShareResponsiveThemeWithoutDuplicateHeaders() {
         val activity = read("java/dev/n2k02/chargewatt/MainActivity.kt")
         val ui = read("java/dev/n2k02/chargewatt/BatteryDashboard.kt")
         assertTrue(activity.contains("HomeDashboard("))
         assertTrue(activity.contains("BatteryDetailsDashboard("))
         assertTrue(ui.contains("ChargeWattHero("))
-        assertTrue(ui.contains("SectionTitle(\"Electrical\""))
-        assertTrue(ui.contains("SectionTitle(\"Battery information\""))
-        assertTrue(ui.contains("ChargeWattPalette"))
+        assertTrue(ui.contains("N2K02DashboardSectionHeader(\"Electrical\""))
+        assertTrue(ui.contains("N2K02DashboardSectionHeader(\"Battery information\""))
+        assertTrue(activity.contains("N2K02DashboardTheme(coolDarkPalette = true)"))
+        assertTrue(ui.contains("N2K02DashboardMetricGrid("))
+        assertTrue(ui.contains("LocalDensity.current.fontScale >= 1.3f"))
+        assertFalse(ui.contains("Brush.linearGradient"))
+        assertFalse(ui.substringAfter("internal fun BatteryDetailsDashboard").contains("ChargeWattHero("))
         assertFalse(ui.contains("NavigationBar("))
         assertFalse(ui.contains("ChargingEventLog"))
         val widget = read("java/dev/n2k02/chargewatt/WidgetReceiver.kt")
@@ -146,5 +150,14 @@ class PerformanceContractTest {
         assertTrue(provider.contains("android:targetCellWidth=\"1\""))
         assertTrue(provider.contains("android:targetCellHeight=\"1\""))
         assertTrue(provider.contains("android:resizeMode=\"none\""))
+    }
+
+    @Test fun sharedDashboardUsesVerifiedThemeArtifact() {
+        val gradle = listOf(File("app/build.gradle.kts"), File("build.gradle.kts"))
+            .first { it.isFile }.readText()
+        assertTrue(gradle.contains("0.1.0-exp-05d6fd1ad0ba"))
+        assertTrue(gradle.contains("strictly(themeVersion)"))
+        assertTrue(gradle.contains("f49514f8d1e2e0577afd8ff29dd0026645ccf683a47d8cf51ed0befb343c660a"))
+        assertTrue(gradle.contains("Triple(\"theme\", themeVersion, verifiedThemeSha256)"))
     }
 }

@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.foundation.background
@@ -30,6 +31,8 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import dev.n2k02.theme.N2K02Theme
+import dev.n2k02.theme.N2K02DashboardTheme
+import dev.n2k02.theme.N2K02DashboardPanel
 import dev.n2k02.updater.N2K02UpdateBadge
 import dev.n2k02.updater.N2K02UpdateBadgedIcon
 import dev.n2k02.updater.N2K02UpdateScreen
@@ -116,6 +119,7 @@ class MainActivity : ComponentActivity() {
         try {
             setContent {
               N2K02Theme {
+              N2K02DashboardTheme(coolDarkPalette = true) {
                 ChargeWattScreen(
                 reading = latest.value,
                 insight = insight.value,
@@ -139,6 +143,7 @@ class MainActivity : ComponentActivity() {
                     finishAndRemoveTask()
                 },
             )
+              }
               }
             }
         } catch (e: RuntimeException) {
@@ -190,6 +195,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChargeWattScreen(
     reading: BatteryReading?,
@@ -212,9 +218,9 @@ private fun ChargeWattScreen(
     val updaterStatus by ChargeWattUpdater.controller.status.collectAsState()
     val experimentalEnabled by ChargeWattUpdater.experimentalEnabled.collectAsState()
     val navigationColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = ChargeWattPalette.Charging,
-        selectedTextColor = ChargeWattPalette.Charging,
-        indicatorColor = ChargeWattPalette.Charging.copy(alpha = .17f)
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = .17f)
     )
     // Same shared Material 3 Expressive theme as mRadio (setContent wrapper).
         Scaffold(
@@ -239,7 +245,7 @@ private fun ChargeWattScreen(
                                     "Updates" -> Icons.Default.SystemUpdate
                                     else -> Icons.Default.Home
                                 },
-                                contentDescription = null, tint = ChargeWattPalette.Charging,
+                                contentDescription = null, tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Text(
@@ -337,10 +343,10 @@ private fun ChargeWattScreen(
                         ) { page = "Updates" }
                     }
                     "Widget" -> {
-                        ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        N2K02DashboardPanel {
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     FilterChip(
                                         selected = theme == "dark", onClick = {
                                             theme = "dark"; ChargeWattSettings.setTheme(context, theme); onRefresh()
@@ -370,7 +376,7 @@ private fun ChargeWattScreen(
                                 )
                                 HorizontalDivider()
                                 Text("Primary speed unit", style = MaterialTheme.typography.titleMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     FilterChip(selected = unit == "W", onClick = {
                                         unit = "W"; ChargeWattSettings.setUnit(context, unit); onRefresh()
                                     }, label = { Text("Watt (W)") })
@@ -411,7 +417,7 @@ private fun ChargeWattScreen(
                         }
                     }
                     "Startup" -> {
-                        ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
+                        N2K02DashboardPanel {
                             ListItem(
                                 headlineContent = { Text("Start on boot") },
                                 supportingContent = { Text("Resume widget updates after your phone restarts. Needs a chargeWatt widget on the Home screen.") },
@@ -443,13 +449,23 @@ private fun SettingsMenuRow(
     trailing: @Composable (() -> Unit)? = null,
     action: () -> Unit
 ) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        leadingContent = { Icon(icon, contentDescription = null) },
-        trailingContent = trailing,
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = action)
-    )
+    Surface(shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        ListItem(
+            headlineContent = { Text(title) },
+            supportingContent = { Text(subtitle) },
+            leadingContent = {
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+            },
+            trailingContent = trailing,
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = action)
+        )
+    }
 }
 
