@@ -7,13 +7,15 @@ expect AC charging
 shot 1-home-charging
 tap_to Settings|Widget display
 expect Widget display
+expect General
+expect App
 absent Widget and battery settings
 shot 3-settings
 tap_to Battery details|Time to full
 expect Time to full
 shot 2-battery-details
 back_to Time to full|Widget display
-tap_to Widget display|Automatic refresh
+tap_to Widget display|Appearance
 expect Automatic refresh
 shot 4-widget-display
 back_to Automatic refresh|About & updates
@@ -29,3 +31,18 @@ shell dumpsys battery set temp 435
 expect The battery is warm
 shot 7-home-warm
 shell dumpsys battery reset
+shell cmd uimode night yes
+shell settings put system font_scale 1.3
+wait 5
+tap_to Settings|Widget display
+expect General
+shot 8-dark-large-settings
+tap_to Widget display|Appearance
+expect Widget border
+shot 9-dark-large-widget
+expect Automatic refresh
+shot 10-dark-large-refresh
+tap Home
+shell settings put system font_scale 1.0
+shell cmd uimode night no
+wait 4

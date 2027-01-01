@@ -104,8 +104,11 @@ class PerformanceContractTest {
         assertTrue(ui.contains("navigationBarsPadding()"))
         assertTrue(ui.contains("onClick = { page = \"Settings\" }"))
         assertTrue(ui.contains("BackHandler(enabled = page != \"Home\")"))
-        assertTrue(ui.contains("SettingsMenuRow("))
-        assertTrue(ui.contains("ListItem("))
+        assertTrue(ui.contains("N2K02SettingsGroup(title = \"General\")"))
+        assertTrue(ui.contains("N2K02SettingsGroup(title = \"App\")"))
+        assertTrue(ui.contains("N2K02SettingsToggleRow(title = \"Widget border\""))
+        assertTrue(ui.contains("N2K02SettingsToggleRow(title = \"Automatic refresh\""))
+        assertTrue(ui.contains("N2K02SettingsRow("))
         assertFalse(ui.contains("page = \"Logs\""))
         assertFalse(ui.contains("\"Logs\" ->"))
         assertFalse(ui.contains("ChargingEventLog"))
@@ -155,9 +158,9 @@ class PerformanceContractTest {
     @Test fun sharedDashboardUsesVerifiedThemeArtifact() {
         val gradle = listOf(File("app/build.gradle.kts"), File("build.gradle.kts"))
             .first { it.isFile }.readText()
-        assertTrue(gradle.contains("0.1.0-exp-05d6fd1ad0ba"))
+        assertTrue(gradle.contains("0.1.0-exp-3139415ce1d1"))
         assertTrue(gradle.contains("strictly(themeVersion)"))
-        assertTrue(gradle.contains("f49514f8d1e2e0577afd8ff29dd0026645ccf683a47d8cf51ed0befb343c660a"))
+        assertTrue(gradle.contains("426a6b5dd71dda1f6a7221676200f83f42cdf63e02c12fad1928fc01744403e5"))
         assertTrue(gradle.contains("Triple(\"theme\", themeVersion, verifiedThemeSha256)"))
     }
 }
