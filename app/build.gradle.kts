@@ -10,6 +10,9 @@ val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull()
     ?: appVersion.split(".").let { it[0].toInt() * 10 + it[1].toInt() }
 val appVersionSuffix = (findProperty("appVersionSuffix") as String?) ?: ""
 android {
+    // Only the exact external automatic-updater notification lint finding.
+    // Manual-only host; the manifest intentionally removes POST_NOTIFICATIONS.
+    lint { baseline = file("lint-baseline.xml") }
     ndkVersion = "28.2.13676358"
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/nativeAppJni").get().asFile)
     namespace = "dev.n2k02.chargewatt"
