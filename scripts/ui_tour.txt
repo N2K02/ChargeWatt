@@ -16,7 +16,7 @@ back_to Time to full|Widget display
 tap_to Widget display|Automatic refresh
 expect Automatic refresh
 shot 4-widget-display
-back_to Automatic refresh|Widget display
+back_to Automatic refresh|About & updates
 tap_to Start on boot|Resume widget updates after your phone restarts
 shot 5-start-on-boot
 back_to Start on boot|Widget display

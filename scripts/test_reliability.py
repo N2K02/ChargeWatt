@@ -103,6 +103,34 @@ class BackTests(unittest.TestCase):
             self.assertTrue(ui.back_to("Source", "Destination"))
             self.assertEqual(adb.call_count, 2)
 
+    def test_widget_display_back_requires_a_settings_only_marker(self):
+        import xml.etree.ElementTree as ET
+        from pathlib import Path
+        import ui_tour as ui
+        steps = Path(__file__).with_name("ui_tour.txt").read_text().splitlines()
+        step = next(line for line in steps if line.startswith("back_to Automatic refresh|"))
+        source, destination = step.removeprefix("back_to ").split("|", 1)
+        # Real source-screen labels: the old destination is already its page title.
+        widget = list(ET.fromstring('<root><node text="Automatic refresh"/><node text="Widget display"/></root>'))
+        settings = list(ET.fromstring('<root><node text="Widget display"/><node text="About &amp; updates"/></root>'))
+        current = widget
+        def wait_for(text, _seconds):
+            return ui.find(text)
+        with patch.object(ui, "nodes", side_effect=lambda: current), patch.object(ui, "wait_for", side_effect=wait_for), patch.object(ui, "adb") as adb:
+            self.assertIsNotNone(ui.find("Widget display"))
+            self.assertIsNone(ui.find(destination))
+            # Dropped Back input must never be reported as having left the page.
+            self.assertFalse(ui.back_to(source, destination))
+            self.assertEqual(adb.call_count, 3)
+            adb.reset_mock()
+            def delayed_back(*_args):
+                nonlocal current
+                if adb.call_count == 2:
+                    current = settings
+            adb.side_effect = delayed_back
+            self.assertTrue(ui.back_to(source, destination))
+            self.assertEqual(adb.call_count, 2)
+
     def test_wrong_page_does_not_retry(self):
         import ui_tour as ui
         with patch.object(ui, "wait_for", side_effect=[object(), None, None]), patch.object(ui, "adb") as adb:
