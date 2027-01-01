@@ -63,5 +63,9 @@ public final class NativeProbe extends Instrumentation {
         check(((Integer)sample.invoke(null,60000L,0L,4,20.0,5.0,true,state))==2 && state[0]==25.0 && state[1]==5.0,"completed minute accumulation");
         check(((Integer)sample.invoke(null,120000L,0L,59,295.0,6.0,true,state))==1 && state[0]==6.0 && state[1]==1.0,"paused minute reset");
         check(((Integer)sample.invoke(null,0L,0L,Integer.MAX_VALUE,1.0,2.0,true,state))==-1,"overflowed sample count rejected");
+        java.lang.reflect.Method snapshot=bridge.getMethod("normalizeBattery",int.class,int.class,int.class,int.class,int.class,int.class,int.class,int.class,double[].class);
+        double[] normalized=new double[6];
+        check(((Integer)snapshot.invoke(null,40,100,-900000,5000,435,10,2,7,normalized))==48 && java.util.Arrays.equals(normalized,new double[]{40,-900,5,-4.5,43.5,10}),"actual native battery snapshot normalization");
+        check(((Integer)snapshot.invoke(null,Integer.MAX_VALUE,1,Integer.MIN_VALUE,0,Integer.MIN_VALUE,-1,3,0,normalized))==1 && normalized[0]==100 && Double.isNaN(normalized[1]) && Double.isNaN(normalized[3]),"overflow and missing fields");
     }
 }

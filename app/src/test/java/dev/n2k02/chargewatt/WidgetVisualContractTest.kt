@@ -72,6 +72,8 @@ class WidgetVisualContractTest {
         assertTrue(source.contains("ChargeWattSettings.showBorder(context)"))
         assertTrue(source.contains("WidgetTextPolicy.temperature(value)"))
         assertTrue(source.contains("partiallyUpdateAppWidget"))
+        assertTrue(source.indexOf("manager.updateAppWidget(full.toIntArray(), views)") < source.indexOf("full.forEach { id -> lastFull[id] = now"))
+        assertTrue(source.indexOf("manager.partiallyUpdateAppWidget(partial.toIntArray(), views)") < source.indexOf("partial.forEach { id -> fingerprints[id] = visual"))
         assertFalse(source.contains("BitmapFactory"))
         assertFalse(source.contains("ObjectAnimator"))
     }

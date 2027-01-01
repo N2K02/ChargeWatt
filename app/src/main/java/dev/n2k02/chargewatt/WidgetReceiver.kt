@@ -146,6 +146,39 @@ object WidgetTextPolicy {
         if (unit == "mA") power(reading.powerW) else current(reading.currentMa)
 }
 
+/** Exact visual/accessibility snapshot: one formatter pass, shared by every installed widget. */
+internal data class WidgetVisual(val primary: String, val secondary: String, val voltage: String,
+    val temperature: String, val level: String, val icon: WidgetChargeIcon,
+    val draining: Boolean, val description: String)
+
+/** The synchronized WidgetUpdater owns this one-entry cache. No timers, disk or global font state. */
+internal class WidgetVisualCache {
+    private var previous: BatteryReading? = null
+    private var previousUnit: String? = null
+    private var cached: WidgetVisual? = null
+
+    fun resolve(value: BatteryReading, unit: String): WidgetVisual {
+        val old = previous
+        val known = cached
+        if (old != null && known != null && unit == previousUnit && value.level == old.level &&
+            java.util.Objects.equals(value.currentMa, old.currentMa) && java.util.Objects.equals(value.powerW, old.powerW) &&
+            java.util.Objects.equals(value.voltageV, old.voltageV) && java.util.Objects.equals(value.temperatureC, old.temperatureC) &&
+            value.mode == old.mode && value.source == old.source) return known
+        val temperature = WidgetTextPolicy.temperature(value)
+        val level = WidgetTextPolicy.level(value)
+        val visual = WidgetVisual(WidgetTextPolicy.primary(value, unit), WidgetTextPolicy.secondary(value, unit),
+            WidgetTextPolicy.voltage(value.voltageV), temperature, level, WidgetTextPolicy.chargeIcon(value),
+            value.currentMa?.let { it < 0.0 } ?: (value.mode == ChargeMode.DISCHARGING),
+            "${value.statusText}, $temperature, $level, ${value.signedWatts}, ${value.signedCurrent}, ${value.voltageText}")
+        previous = value
+        previousUnit = unit
+        cached = visual
+        return visual
+    }
+
+    fun clear() { previous = null; previousUnit = null; cached = null }
+}
+
 /** Pure policy for deciding when to use expensive full updates. */
 object WidgetUpdatePolicy {
     fun needsFull(force: Boolean, themeChanged: Boolean, lastFullAt: Long?, now: Long, maxAgeMs: Long = 60_000L): Boolean =
@@ -158,7 +191,8 @@ object WidgetUpdatePolicy {
  */
 object WidgetUpdater {
     private const val WORK = "chargewatt-widget-fallback"
-    private val fingerprints = mutableMapOf<Int, String>()
+    private val fingerprints = mutableMapOf<Int, WidgetVisual>()
+    private val visualCache = WidgetVisualCache()
     private val themes = mutableMapOf<Int, String>()
     private val lastFull = mutableMapOf<Int, Long>()
     private var cachedWidgetIds: IntArray? = null
@@ -198,6 +232,7 @@ object WidgetUpdater {
     }
     @Synchronized fun clearAll() {
         fingerprints.clear()
+        visualCache.clear()
         themes.clear()
         lastFull.clear()
     }
@@ -216,20 +251,20 @@ object WidgetUpdater {
         val theme = ChargeWattSettings.theme(context)
         val showBorder = ChargeWattSettings.showBorder(context)
         val styleKey = "$theme|border=$showBorder"
-        val fingerprint = value.fingerprint(unit, styleKey)
+        val visual = visualCache.resolve(value, unit)
+        // Watch exact strings, icon, contrast and accessibility description. No
+        // formatter/RemoteViews allocation when unchanged raw sensor values repeat.
+        if (!force && ids.all { visual == fingerprints[it] && themes[it] == styleKey }) return value
         val now = SystemClock.elapsedRealtime()
         val full = mutableListOf<Int>()
         val partial = mutableListOf<Int>()
         for (id in ids) {
-            if (!force && fingerprint == fingerprints[id]) continue
+            if (!force && visual == fingerprints[id] && themes[id] == styleKey) continue
             if (WidgetUpdatePolicy.needsFull(force, themes[id] != styleKey, lastFull[id], now)) {
                 full.add(id)
-                lastFull[id] = now
             } else {
                 partial.add(id)
             }
-            fingerprints[id] = fingerprint
-            themes[id] = styleKey
         }
         if (full.isEmpty() && partial.isEmpty()) return value
         val layout = when (theme) {
@@ -238,12 +273,12 @@ object WidgetUpdater {
             else -> R.layout.widget_dark
         }
         val views = RemoteViews(context.packageName, layout)
-        views.setTextViewText(R.id.widget_value, WidgetTextPolicy.primary(value, unit))
-        views.setTextViewText(R.id.widget_sub, WidgetTextPolicy.secondary(value, unit))
-        views.setTextViewText(R.id.widget_voltage, WidgetTextPolicy.voltage(value.voltageV))
-        views.setTextViewText(R.id.widget_temperature, WidgetTextPolicy.temperature(value))
-        views.setTextViewText(R.id.widget_level, WidgetTextPolicy.level(value))
-        val icon = when (WidgetTextPolicy.chargeIcon(value)) {
+        views.setTextViewText(R.id.widget_value, visual.primary)
+        views.setTextViewText(R.id.widget_sub, visual.secondary)
+        views.setTextViewText(R.id.widget_voltage, visual.voltage)
+        views.setTextViewText(R.id.widget_temperature, visual.temperature)
+        views.setTextViewText(R.id.widget_level, visual.level)
+        val icon = when (visual.icon) {
             WidgetChargeIcon.AC -> R.drawable.ic_widget_ac
             WidgetChargeIcon.WIRELESS -> R.drawable.ic_widget_wireless
             WidgetChargeIcon.DISCHARGING -> R.drawable.ic_widget_discharging
@@ -251,7 +286,7 @@ object WidgetUpdater {
             WidgetChargeIcon.IDLE -> R.drawable.ic_widget_idle
         }
         views.setImageViewResource(R.id.widget_charge_icon, icon)
-        views.setContentDescription(R.id.widget_charge_icon, when (WidgetTextPolicy.chargeIcon(value)) {
+        views.setContentDescription(R.id.widget_charge_icon, when (visual.icon) {
             WidgetChargeIcon.AC -> "AC charging"
             WidgetChargeIcon.WIRELESS -> "Wireless Qi charging"
             WidgetChargeIcon.DISCHARGING -> "Discharging"
@@ -267,29 +302,26 @@ object WidgetUpdater {
             else -> R.drawable.widget_bg_dark_borderless
         }
         views.setInt(R.id.widget_root, "setBackgroundResource", background)
-        val draining = when {
-            value.currentMa != null -> value.currentMa < 0.0
-            else -> value.mode == ChargeMode.DISCHARGING
-        }
         // Contrast follows measured net battery flow, independent of plug type.
         // XML owns the glass background and icon assets; no bitmap composition.
         views.setTextColor(R.id.widget_value,
-            context.getColor(if (draining) R.color.chargewatt_discharging else R.color.chargewatt_charging))
-        views.setContentDescription(
-            R.id.widget_root,
-            "${value.statusText}, ${WidgetTextPolicy.temperature(value)}, ${WidgetTextPolicy.level(value)}, " +
-                "${value.signedWatts}, ${value.signedCurrent}, ${value.voltageText}"
-        )
-        val open = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pending = PendingIntent.getActivity(
-            context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        // Only a full render needs the click action; partial updates remain text-only.
-        if (full.isNotEmpty()) views.setOnClickPendingIntent(R.id.widget_root, pending)
+            context.getColor(if (visual.draining) R.color.chargewatt_discharging else R.color.chargewatt_charging))
+        views.setContentDescription(R.id.widget_root, visual.description)
         val manager = AppWidgetManager.getInstance(context)
-        if (full.isNotEmpty()) manager.updateAppWidget(full.toIntArray(), views)
-        if (partial.isNotEmpty()) manager.partiallyUpdateAppWidget(partial.toIntArray(), views)
+        // A click PendingIntent and cache commit are needed only after a successful host update.
+        if (full.isNotEmpty()) {
+            val open = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val pending = PendingIntent.getActivity(context, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget_root, pending)
+            manager.updateAppWidget(full.toIntArray(), views)
+            full.forEach { id -> lastFull[id] = now; fingerprints[id] = visual; themes[id] = styleKey }
+        }
+        if (partial.isNotEmpty()) {
+            manager.partiallyUpdateAppWidget(partial.toIntArray(), views)
+            partial.forEach { id -> fingerprints[id] = visual; themes[id] = styleKey }
+        }
         return value
     }
 }

@@ -68,7 +68,10 @@ data class BatteryReading(
         else -> "Unknown"
     }
     fun sameContent(other: BatteryReading): Boolean =
-        copy(sampledAtMs = 0L) == other.copy(sampledAtMs = 0L)
+        level == other.level && java.util.Objects.equals(currentMa, other.currentMa) &&
+            java.util.Objects.equals(voltageV, other.voltageV) && java.util.Objects.equals(powerW, other.powerW) &&
+            java.util.Objects.equals(temperatureC, other.temperatureC) && mode == other.mode && source == other.source &&
+            health == other.health && cycleCount == other.cycleCount && timeToFullMs == other.timeToFullMs && timeLeftMs == other.timeLeftMs
     fun fingerprint(unit: String, theme: String): String =
         listOf(mode, source, signedWatts, signedCurrent, voltageText, tempText, levelText, theme, unit).joinToString("|")
 }
@@ -235,26 +238,26 @@ object BatterySampler {
         val plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
         val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, 0) ?: 0
         val rawLevel = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-        val level = if (rawLevel >= 0 && scale > 0) (rawLevel * 100 / scale).coerceIn(0, 100) else null
-        val mv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)?.takeIf { it > 0 }
-        val current = battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
-            .takeUnless { it == Int.MIN_VALUE || abs(it.toLong()) > 20_000_000L }
-        val ma = current?.div(1000.0)
-        val c = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-            ?.takeUnless { it == Int.MIN_VALUE }?.div(10.0)
+        val normalized = BatterySnapshotNormalizer.normalize(
+            rawLevel, scale,
+            battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),
+            intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0,
+            intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE) ?: Int.MIN_VALUE,
+            intent?.getIntExtra("android.os.extra.CYCLE_COUNT", -1) ?: -1,
+            status, plugged,
+        )
         val health = BatteryMath.health(intent?.getIntExtra(BatteryManager.EXTRA_HEALTH, -1))
-        val mode = BatteryMath.mode(status, plugged)
-        val cycles = intent?.getIntExtra("android.os.extra.CYCLE_COUNT", -1)?.takeIf { it >= 0 }
+        val mode = normalized.mode
         return BatteryReading(
-            level = level,
-            currentMa = ma,
-            voltageV = mv?.div(1000.0),
-            powerW = BatteryMath.watts(current, mv),
-            temperatureC = c,
+            level = normalized.level,
+            currentMa = normalized.currentMa,
+            voltageV = normalized.voltageV,
+            powerW = normalized.powerW,
+            temperatureC = normalized.temperatureC,
             mode = mode,
-            source = BatteryMath.source(plugged),
+            source = normalized.source,
             health = health,
-            cycleCount = cycles,
+            cycleCount = normalized.cycles,
             sampledAtMs = System.currentTimeMillis(),
             timeToFullMs = if (includeChargeTime) chargeTime(battery, mode) else null,
             timeLeftMs = if (includeChargeTime) timeLeft(context, mode) else null,

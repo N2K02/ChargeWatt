@@ -17,3 +17,11 @@ JNIEXPORT jint JNICALL Java_dev_n2k02_chargewatt_NativeApp_chargeSample(JNIEnv *
  if(status>=0)(*env)->SetDoubleArrayRegion(env,state,0,2,result);
  return (*env)->ExceptionCheck(env)?-1:status;
 }
+
+extern int32_t normalize_battery_sample(int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,int32_t,double*);
+JNIEXPORT jint JNICALL Java_dev_n2k02_chargewatt_NativeApp_normalizeBattery(JNIEnv *env,jclass cls,jint level,jint scale,jint ua,jint mv,jint temp,jint cycles,jint status,jint plugged,jdoubleArray out){
+ (void)cls;if(!out||(*env)->GetArrayLength(env,out)!=6)return -1;
+ jdouble values[6];jint result=normalize_battery_sample(level,scale,ua,mv,temp,cycles,status,plugged,values);
+ if(result>=0)(*env)->SetDoubleArrayRegion(env,out,0,6,values);
+ return (*env)->ExceptionCheck(env)?-1:result;
+}

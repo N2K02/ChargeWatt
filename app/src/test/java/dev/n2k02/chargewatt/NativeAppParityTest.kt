@@ -35,4 +35,18 @@ class NativeAppParityTest {
         assertEquals(-1, NativeApp.chargeSample(0,0,0,0.0,Double.NaN,true,state))
         assertEquals(-1, NativeApp.chargeSample(0,0,0,0.0,5.0,true,DoubleArray(1)))
     }
+    @Test fun rawBatterySnapshotNativeFallbackAndExtremeInputs() {
+        if (java.lang.Boolean.getBoolean("n2k02.native.required")) assertTrue(NativeApp.AVAILABLE)
+        val rng = java.util.Random(42)
+        repeat(10000) {
+            val level = rng.nextInt(); val scale = rng.nextInt(); val ua = rng.nextInt(40_000_003)-20_000_001
+            val mv = rng.nextInt(12000)-1000; val temp = if (it%10==0) Int.MIN_VALUE else rng.nextInt(1000)-100
+            val cycles = rng.nextInt(10000)-100; val status = rng.nextInt(8); val plugged = rng.nextInt(16)
+            assertEquals(BatterySnapshotNormalizer.normalize(level,scale,ua,mv,temp,cycles,status,plugged,false),
+                BatterySnapshotNormalizer.normalize(level,scale,ua,mv,temp,cycles,status,plugged))
+        }
+        assertEquals(100, BatterySnapshotNormalizer.normalize(Int.MAX_VALUE,1,Int.MIN_VALUE,0,Int.MIN_VALUE,-1,3,0).level)
+        assumeTrue(NativeApp.AVAILABLE)
+        assertEquals(-1, NativeApp.normalizeBattery(40,100,900000,5000,435,10,2,1,DoubleArray(5)))
+    }
 }
