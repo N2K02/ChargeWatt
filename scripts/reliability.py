@@ -214,3 +214,24 @@ if __name__ == "__main__":
         ui_variant(args.package, args.output, args.label)
     else:
         quit_app(args.package, args.output, args.service, args.job)
+
+
+def live_widget_bounds(nodes, temperature, package):
+    found=[]
+    for n in nodes:
+        desc=n.get("content-desc","")
+        # Actual production accessibility description: status, temperature,
+        # percentage, signed watts, signed mA, voltage. Never match an app icon.
+        expected=re.fullmatch(r"[^,]+, "+re.escape(str(temperature))+r"°, \d{1,3}%, [^,]+ W, [^,]+ mA, [^,]+ V",desc)
+        if not expected:continue
+        rid=n.get("resource-id","")
+        owner=n.get("package","")
+        if not (rid==package+":id/widget_root" or owner==package or owner in
+                ("com.google.android.apps.nexuslauncher","com.android.launcher3")):
+            continue
+        match=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n.get("bounds",""))
+        if match:
+            x1,y1,x2,y2=map(int,match.groups())
+            if x1<x2 and y1<y2:found.append((x1,y1,x2,y2))
+    distinct=set(found)
+    return next(iter(distinct)) if len(distinct)==1 else None

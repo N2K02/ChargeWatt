@@ -7,6 +7,7 @@ from pathlib import Path
 from neutral_screenshot import assert_region_color, platform_roles
 
 import ui_tour as ui
+from reliability import focus, live_widget_bounds
 
 PKG = "dev.n2k02.chargewatt"
 
@@ -77,20 +78,39 @@ until("the widget shows the reading", "31", 15)
 temperature(330)
 until("the widget follows a change on Home", "33", 15)
 
+def locate_live_widget(temperature, seconds=30):
+    # The real widget was already pinned and updated; launcher theme recreation
+    # can move Home to the first workspace page. Search a bounded number of
+    # adjacent pages, require its registered provider and exact widget identity.
+    registration=ui.adb("shell","dumpsys","appwidget")
+    if PKG not in registration or "ChargeWattWidget" not in registration:
+        fail("real widget provider is not registered with Android")
+    width,height=map(int,re.findall(r"(\d+)x(\d+)",ui.adb("shell","wm","size"))[-1])
+    deadline=time.monotonic()+seconds
+    direction=[-1,-1,1,1,1,-1]
+    attempt=0
+    while time.monotonic()<deadline:
+        visible=ui.nodes()
+        launcher=focus() in ("com.google.android.apps.nexuslauncher","com.android.launcher3")
+        if launcher:
+            found=live_widget_bounds(visible,temperature,PKG)
+            if found is not None:
+                print(f"OK: actual pinned widget {temperature}° at {found}",flush=True)
+                return found
+        if launcher and attempt<len(direction):
+            d=direction[attempt];attempt+=1
+            x1=width*8//10 if d<0 else width*2//10
+            x2=width*2//10 if d<0 else width*8//10
+            ui.adb("shell","input","swipe",str(x1),str(height//2),str(x2),str(height//2),"350")
+        time.sleep(1)
+    fail("actual registered widget with fresh reading not visible on bounded launcher pages")
+
+
 def system_widget_shot(mode):
     ui.adb("shell","cmd","uimode","night",mode)
     time.sleep(4)
     ui.adb("shell","input","keyevent","KEYCODE_HOME")
-    until("system widget remains on Home", "33", 15)
-    target=None
-    for _ in range(6):
-        target=next((n for n in ui.nodes() if n.get("resource-id","").endswith(":id/widget_root") or n.get("content-desc","").startswith("ChargeWatt")),None)
-        if target is not None: break
-        time.sleep(.7)
-    if target is None:
-        fail("Cannot identify real system-widget layout bounds")
-    bounds=tuple(map(int,re.findall(r"\d+",target.get("bounds",""))))
-    assert len(bounds)==4
+    bounds=locate_live_widget(33)
     path=Path("ui-tour")/f"system-widget-{mode}.png"
     path.parent.mkdir(exist_ok=True)
     path.write_bytes(ui.adb("exec-out","screencap","-p",binary=True))
@@ -149,7 +169,7 @@ if off > max(60, on // 4):
     fail("sampling did not pause with the screen off")
 ui.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
 ui.adb("shell", "wm", "dismiss-keyguard")
-until("the widget catches up after waking", "36", 10)
+locate_live_widget(36,seconds=20)
 if f"Process: {PKG}" in ui.adb("logcat", "-d", "-b", "crash", check=False):
     fail("the app crashed")
 ui.adb("shell", "dumpsys", "battery", "reset")

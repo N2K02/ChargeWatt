@@ -5,6 +5,15 @@ import reliability as r
 
 
 class FocusTests(unittest.TestCase):
+    def test_live_widget_requires_fresh_structured_reading_and_unique_bounds(self):
+        widget={"package":"dev.n2k02.chargewatt","resource-id":"dev.n2k02.chargewatt:id/widget_root",
+                "content-desc":"AC charging, 33°, 100%, +4.50 W, +900 mA, 5.00 V","bounds":"[10,20][90,100]"}
+        self.assertEqual(r.live_widget_bounds([widget],33,"dev.n2k02.chargewatt"),(10,20,90,100))
+        self.assertIsNone(r.live_widget_bounds([widget],36,"dev.n2k02.chargewatt"))
+        self.assertIsNone(r.live_widget_bounds([dict(widget,**{"content-desc":"chargeWatt"})],33,"dev.n2k02.chargewatt"))
+        self.assertIsNone(r.live_widget_bounds([widget,dict(widget,bounds="[100,20][180,100]")],33,"dev.n2k02.chargewatt"))
+        self.assertIsNone(r.live_widget_bounds([dict(widget,package="other",**{"resource-id":"other:id/view"})],33,"dev.n2k02.chargewatt"))
+
     def test_current_focus(self):
         text = "  mCurrentFocus=Window{f00 u0 com.example/.MainActivity}\n  mFocusedApp=ActivityRecord{old u0 com.other/.Main t4}\n"
         self.assertEqual(r.active_package(text, "mCurrentFocus"), ("com.example", True))
