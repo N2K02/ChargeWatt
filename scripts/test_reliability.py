@@ -59,7 +59,10 @@ class NavigationTests(unittest.TestCase):
         from pathlib import Path
         steps = Path(__file__).with_name("ui_tour.txt").read_text()
         self.assertIn("tap_to Battery details|Time to full\nexpect Time to full", steps)
-        self.assertIn("tap_to Widget display|Automatic refresh\nexpect Automatic refresh", steps)
+        # Grouped Widget screen presents its unique Appearance section first.
+        # The tour must still check Automatic refresh on the destination, including scrolling.
+        self.assertIn("tap_to Widget display|Appearance\nexpect Automatic refresh", steps)
+        self.assertIn("tap_to Widget display|Appearance\nexpect Widget border", steps)
         control = object()
         with patch.object(ui, "wait_for", side_effect=[None, control, None] * 3), patch.object(ui, "tap") as tap:
             self.assertFalse(ui.tap_to("Battery details", "Time to full"))
