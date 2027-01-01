@@ -3,6 +3,8 @@
 on, stops using the processor while it is off, and catches up as soon as it turns on again."""
 import time
 import re
+from pathlib import Path
+from neutral_screenshot import assert_region_color, platform_roles
 
 import ui_tour as ui
 
@@ -74,6 +76,35 @@ if "WidgetPollingService" not in ui.adb("shell", "dumpsys", "activity", "service
 until("the widget shows the reading", "31", 15)
 temperature(330)
 until("the widget follows a change on Home", "33", 15)
+
+def system_widget_shot(mode):
+    ui.adb("shell","cmd","uimode","night",mode)
+    time.sleep(4)
+    ui.adb("shell","input","keyevent","KEYCODE_HOME")
+    until("system widget remains on Home", "33", 15)
+    target=None
+    for _ in range(6):
+        target=next((n for n in ui.nodes() if n.get("resource-id","").endswith(":id/widget_root") or n.get("content-desc","").startswith("ChargeWatt")),None)
+        if target is not None: break
+        time.sleep(.7)
+    if target is None:
+        fail("Cannot identify real system-widget layout bounds")
+    bounds=tuple(map(int,re.findall(r"\d+",target.get("bounds",""))))
+    assert len(bounds)==4
+    path=Path("ui-tour")/f"system-widget-{mode}.png"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(ui.adb("exec-out","screencap","-p",binary=True))
+    roles=platform_roles(PKG)
+    assert_region_color(path,bounds,[roles["surface"]],minimum_fraction=.15)
+    return roles["surface"]
+
+try:
+    light=system_widget_shot("no")
+    dark=system_widget_shot("yes")
+    assert light!=dark,"Default widget did not adapt to actual system light/dark roles"
+finally:
+    ui.adb("shell","cmd","uimode","night","no")
+    time.sleep(3)
 
 
 def gate_events(kind):

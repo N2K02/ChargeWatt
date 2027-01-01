@@ -1,3 +1,4 @@
+shell cmd uimode night no
 shell dumpsys battery set ac 1
 shell dumpsys battery set status 2
 shell dumpsys battery set level 40

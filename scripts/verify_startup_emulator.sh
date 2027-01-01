@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 python3 scripts/test_reliability.py
+python3 scripts/test_system_palette.py
 PKG=dev.n2k02.chargewatt
 adb install -r "$APK_NAME.apk"
 for attempt in 1 2; do

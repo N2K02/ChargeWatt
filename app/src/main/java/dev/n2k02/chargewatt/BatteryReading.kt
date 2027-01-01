@@ -149,10 +149,12 @@ object ChargeWattSettings {
     fun setAutomaticRefresh(context: Context, value: Boolean) {
         prefs(context).edit().putBoolean(KEY_AUTO_REFRESH, value).apply()
     }
-    fun theme(context: Context): String = prefs(context).getString(KEY_THEME, "dark") ?: "dark"
+    fun theme(context: Context): String = WidgetAppearancePolicy.selected(prefs(context).getString(KEY_THEME, null))
     fun setTheme(context: Context, value: String) {
-        val theme = if (value in setOf("transparent", "compact")) value else "dark"
-        prefs(context).edit().putString(KEY_THEME, theme).apply()
+        val stored = WidgetAppearancePolicy.stored(value)
+        prefs(context).edit().apply {
+            if (stored == null) remove(KEY_THEME) else putString(KEY_THEME, stored)
+        }.apply()
     }
     fun showBorder(context: Context): Boolean = prefs(context).getBoolean(KEY_BORDER, true)
     fun setShowBorder(context: Context, value: Boolean) {

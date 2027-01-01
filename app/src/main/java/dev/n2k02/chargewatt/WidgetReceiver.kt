@@ -6,10 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
 import android.widget.RemoteViews
+import dev.n2k02.theme.N2K02PlatformPalette
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.Worker
@@ -208,6 +210,29 @@ object WidgetUpdatePolicy {
  * that causes continual SharedPreferences disk writes and extra wakeups.
  */
 object WidgetUpdater {
+    private var paletteConfiguration: Configuration? = null
+    private var systemPalette: N2K02PlatformPalette? = null
+    private var systemPaletteKey = ""
+
+    // WidgetUpdater is synchronized already. Re-resolve only after a real
+    // configuration/wallpaper change, never on every battery sample.
+    @Synchronized fun invalidatePalette() {
+        paletteConfiguration = null
+        systemPalette = null
+        systemPaletteKey = ""
+    }
+    private fun palette(context: Context): N2K02PlatformPalette {
+        val configuration = context.resources.configuration
+        val cached = systemPalette
+        if (cached != null && paletteConfiguration == configuration) return cached
+        val result = N2K02PlatformPalette.resolve(context)
+        paletteConfiguration = Configuration(configuration)
+        systemPalette = result
+        systemPaletteKey = listOf(result.darkTheme, result.surfaceContainer, result.outlineVariant,
+            result.primary, result.onSurface, result.onSurfaceVariant).joinToString("|")
+        return result
+    }
+
     private const val WORK = "chargewatt-widget-fallback"
     private val fingerprints = mutableMapOf<Int, WidgetVisual>()
     private val visualCache = WidgetVisualCache()
@@ -251,6 +276,7 @@ object WidgetUpdater {
     @Synchronized fun clearAll() {
         fingerprints.clear()
         visualCache.clear()
+        invalidatePalette()
         themes.clear()
         lastFull.clear()
     }
@@ -268,7 +294,8 @@ object WidgetUpdater {
         val unit = ChargeWattSettings.unit(context)
         val theme = ChargeWattSettings.theme(context)
         val showBorder = ChargeWattSettings.showBorder(context)
-        val styleKey = "$theme|border=$showBorder"
+        val roles = if (theme == "system") palette(context) else null
+        val styleKey = "$theme|border=$showBorder" + if (roles != null) "|$systemPaletteKey" else ""
         val visual = visualCache.resolve(value, unit)
         // Watch exact strings, icon, contrast and accessibility description. No
         // formatter/RemoteViews allocation when readings provably render identically.
@@ -286,6 +313,7 @@ object WidgetUpdater {
         }
         if (full.isEmpty() && partial.isEmpty()) return value
         val layout = when (theme) {
+            "system" -> R.layout.widget_system
             "transparent" -> R.layout.widget_transparent
             "compact" -> R.layout.widget_compact
             else -> R.layout.widget_dark
@@ -312,6 +340,8 @@ object WidgetUpdater {
             WidgetChargeIcon.IDLE -> "Not charging"
         })
         val background = when {
+            showBorder && theme == "system" -> R.drawable.widget_bg_system
+            !showBorder && theme == "system" -> R.drawable.widget_bg_system_borderless
             showBorder && theme == "transparent" -> R.drawable.widget_bg_transparent
             !showBorder && theme == "transparent" -> R.drawable.widget_bg_transparent_borderless
             showBorder && theme == "compact" -> R.drawable.widget_bg_compact
@@ -322,8 +352,26 @@ object WidgetUpdater {
         views.setInt(R.id.widget_root, "setBackgroundResource", background)
         // Contrast follows measured net battery flow, independent of plug type.
         // XML owns the glass background and icon assets; no bitmap composition.
-        views.setTextColor(R.id.widget_value,
-            context.getColor(if (visual.draining) R.color.chargewatt_discharging else R.color.chargewatt_charging))
+        if (roles == null) {
+            views.setTextColor(R.id.widget_value,
+                context.getColor(if (visual.draining) R.color.chargewatt_discharging else R.color.chargewatt_charging))
+        } else {
+            views.setTextColor(R.id.widget_value, WidgetAppearancePolicy.flowColor(roles.darkTheme, visual.draining))
+            // Static role assignments only on full replacement (including a
+            // changed palette). Keep routine partial updates lean.
+            if (full.isNotEmpty()) {
+                views.setTextColor(R.id.widget_temperature, roles.onSurface)
+                views.setTextColor(R.id.widget_level, roles.onSurface)
+                views.setTextColor(R.id.widget_sub, roles.onSurface)
+                views.setTextColor(R.id.widget_voltage, roles.primary)
+            }
+            val iconColor = when (visual.icon) {
+                WidgetChargeIcon.DISCHARGING -> WidgetAppearancePolicy.flowColor(roles.darkTheme,true)
+                WidgetChargeIcon.IDLE -> roles.onSurfaceVariant
+                else -> WidgetAppearancePolicy.flowColor(roles.darkTheme,false)
+            }
+            views.setInt(R.id.widget_charge_icon, "setColorFilter", iconColor)
+        }
         views.setContentDescription(R.id.widget_root, visual.description)
         val manager = AppWidgetManager.getInstance(context)
         // A click PendingIntent and cache commit are needed only after a successful host update.

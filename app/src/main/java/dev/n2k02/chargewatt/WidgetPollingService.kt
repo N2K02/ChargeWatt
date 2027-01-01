@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.content.pm.ServiceInfo
 import android.os.BatteryManager
 import android.os.Build
@@ -47,6 +48,7 @@ class WidgetPollingService : Service() {
             when (intent.action) {
                 Intent.ACTION_SCREEN_ON -> screen.set(true)
                 Intent.ACTION_SCREEN_OFF -> screen.set(false)
+                Intent.ACTION_WALLPAPER_CHANGED -> WidgetUpdater.invalidatePalette()
             }
             if (WidgetRunState.isPaused(applicationContext)) return
             when (intent.action) {
@@ -77,6 +79,7 @@ class WidgetPollingService : Service() {
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_WALLPAPER_CHANGED)
         }
         // If registration fails we cannot observe a future wake; retain the
         // existing bounded polling fallback rather than waiting forever.
@@ -94,6 +97,13 @@ class WidgetPollingService : Service() {
         } catch (error: RuntimeException) {
             Log.w(TAG, "Live battery receiver registration failed", error)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Existing visible-widget sampling applies the new style on its normal
+        // next update. Do not wake a stopped/screen-off sampler for colors.
+        WidgetUpdater.invalidatePalette()
     }
 
     private fun hasActiveWidget(): Boolean =

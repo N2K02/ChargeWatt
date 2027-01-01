@@ -5,7 +5,7 @@
     android:targetCellWidth="1"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"
-    android:initialLayout="@layout/widget_dark"
+    android:initialLayout="@layout/widget_system"
     android:resizeMode="none"
     android:widgetCategory="home_screen"
     android:description="@string/widget_description" />

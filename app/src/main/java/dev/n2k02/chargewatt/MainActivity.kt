@@ -42,7 +42,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -226,11 +225,10 @@ private fun ChargeWattScreen(
 
     val updaterStatus by ChargeWattUpdater.controller.status.collectAsState()
     val experimentalEnabled by ChargeWattUpdater.experimentalEnabled.collectAsState()
-    val neutralDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val navigationColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = if (neutralDark) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary,
-        selectedTextColor = if (neutralDark) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-        indicatorColor = if (neutralDark) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary.copy(alpha = .17f)
+        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
     )
     // Same shared Material 3 Expressive theme as mRadio (setContent wrapper).
         Scaffold(
@@ -354,6 +352,10 @@ private fun ChargeWattScreen(
                         N2K02SettingsGroup(title = "Appearance") {
                             FlowRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(modifier = Modifier.heightIn(min = 48.dp),
+                                    selected = theme == "system", onClick = {
+                                        theme = "system"; ChargeWattSettings.setTheme(context, theme); onRefresh()
+                                    }, label = { Text("System") })
                                 FilterChip(modifier = Modifier.heightIn(min = 48.dp),
                                     selected = theme == "dark", onClick = {
                                         theme = "dark"; ChargeWattSettings.setTheme(context, theme); onRefresh()

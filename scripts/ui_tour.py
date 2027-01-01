@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
-from neutral_screenshot import assert_neutral_dark
+from neutral_screenshot import assert_neutral_dark, assert_system_selected, platform_roles, two_system_palettes
 
 
 def adb(*args, check=True, binary=False):
@@ -161,7 +161,20 @@ def main():
         elif action == "shot":
             shot(value)
             if "dark-neutral" in value or "dark-large" in value:
-                assert_neutral_dark(out / f"{value}.png", require_group="updates" not in value)
+                assert_neutral_dark(out / f"{value}.png", require_group="updates" not in value,
+                    platform=platform_roles(package), require_selected=("home" in value or "settings" in value))
+            if value in ("1-home-charging","3-settings"):
+                assert_system_selected(out / f"{value}.png",platform_roles(package))
+            if value=="1-home-charging":
+                def palette_capture(index):
+                    adb("shell","am","start","-W","-n",f"{package}/.MainActivity")
+                    assert wait_for("AC charging",15) is not None
+                    name=f"1-system-palette-{index}"
+                    shot(name)
+                    return out/(name+".png")
+                two_system_palettes(package,palette_capture)
+                adb("shell","am","start","-W","-n",f"{package}/.MainActivity")
+                assert wait_for("AC charging",15) is not None
             print("  shows:", " | ".join(t for n in nodes() if (t := n.get("text") or n.get("content-desc"))), flush=True)
         else:
             raise SystemExit(f"Unknown step: {line}")
