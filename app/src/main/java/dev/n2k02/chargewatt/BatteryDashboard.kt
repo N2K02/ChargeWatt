@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -58,6 +59,11 @@ private fun batteryTone(reading: BatteryReading?) = when {
 internal fun ChargeWattHero(reading: BatteryReading?, unit: String, modifier: Modifier = Modifier) {
     val tone = batteryTone(reading)
     val accent = tone.uiAccent
+    val neutralDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // State remains visible in the small header badge; large readings and battery
+    // ring are neutral in dark mode instead of filling the dashboard with accent.
+    val ringColor = if (neutralDark) MaterialTheme.colorScheme.primary else accent
+    val readingColor = if (neutralDark) MaterialTheme.colorScheme.onSurface else accent
     val primary = if (unit == "mA") reading?.signedCurrent ?: "— mA"
         else reading?.signedWatts ?: "— W"
     val secondary = if (unit == "mA") reading?.signedWatts ?: "— W"
@@ -74,7 +80,7 @@ internal fun ChargeWattHero(reading: BatteryReading?, unit: String, modifier: Mo
                     CircularProgressIndicator(
                         progress = { (reading?.level ?: 0).coerceIn(0, 100) / 100f },
                         modifier = Modifier.fillMaxSize(), strokeWidth = 10.dp,
-                        color = accent, trackColor = MaterialTheme.colorScheme.outlineVariant
+                        color = ringColor, trackColor = MaterialTheme.colorScheme.outlineVariant
                     )
                     Text(reading?.levelText ?: "—%", style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold)
@@ -83,7 +89,7 @@ internal fun ChargeWattHero(reading: BatteryReading?, unit: String, modifier: Mo
             val values: @Composable () -> Unit = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(primary, style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold, color = accent)
+                        fontWeight = FontWeight.Bold, color = readingColor)
                     Text(secondary, style = MaterialTheme.typography.titleMedium)
                     Text(reading?.voltageText ?: "— V", style = MaterialTheme.typography.titleMedium)
                     (reading?.timeToFullText ?: reading?.timeLeftText)?.let {

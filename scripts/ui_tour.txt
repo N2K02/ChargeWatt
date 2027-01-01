@@ -34,6 +34,8 @@ shell dumpsys battery reset
 shell cmd uimode night yes
 shell settings put system font_scale 1.3
 wait 5
+expect Battery
+shot 11-dark-neutral-home
 tap_to Settings|Widget display
 expect General
 shot 8-dark-large-settings
@@ -42,6 +44,10 @@ expect Widget border
 shot 9-dark-large-widget
 expect Automatic refresh
 shot 10-dark-large-refresh
+back_to Automatic refresh|About & updates
+tap_to About & updates|Experimental updates
+expect Experimental updates
+shot 12-dark-neutral-updates
 tap Home
 shell settings put system font_scale 1.0
 shell cmd uimode night no

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
+from neutral_screenshot import assert_neutral_dark
 
 
 def adb(*args, check=True, binary=False):
@@ -159,6 +160,8 @@ def main():
             time.sleep(float(value))
         elif action == "shot":
             shot(value)
+            if "dark-neutral" in value or "dark-large" in value:
+                assert_neutral_dark(out / f"{value}.png", require_group="updates" not in value)
             print("  shows:", " | ".join(t for n in nodes() if (t := n.get("text") or n.get("content-desc"))), flush=True)
         else:
             raise SystemExit(f"Unknown step: {line}")

@@ -16,7 +16,7 @@ class UpdaterVersionContractTest {
         val versions = Regex("""\bimplementation\s*\(\s*"dev\.n2k02:updater:([^"]+)"\s*\)""")
             .findAll(gradle).map { it.groupValues[1] }.toList()
         return versions.size == 1 && versions.all { version ->
-            if (version == "0.1.0-exp-c34ddeea1260") return@all true
+            if (version == "0.1.0-exp-80a6fbed752f") return@all true
             val parts = version.split('.').mapNotNull { it.toIntOrNull() }
             parts.size == 3 && Regex("""\d+\.\d+\.\d+""").matches(version) &&
                 (parts[0] > 0 || parts[1] > 1 || (parts[1] == 1 && parts[2] >= 39))
@@ -26,7 +26,7 @@ class UpdaterVersionContractTest {
     @Test fun projectUsesOnePinnedCompactUpdater() {
         val gradle = projectFile("app/build.gradle.kts").readText()
         assertTrue("Use one pinned compatible updater", usesCompactUpdater(gradle))
-        assertTrue(gradle.contains("54e84552dbb1dc94c08c0e51deb7ce790ce5b721b00e136792d73d21cf82ba94"))
+        assertTrue(gradle.contains("04d7b9a984d327cf83e65a51c2598720efcfa4bae8dd1a4099fff578cde06fdc"))
         assertTrue(gradle.contains("274d5549e4918b3be87618b368bcd51a68c9b189e5e4a87ead7b5eaf1c52bcb7"))
     }
 
@@ -34,7 +34,7 @@ class UpdaterVersionContractTest {
         assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.39\")"))
         assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.49\")"))
         assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.2.0\")"))
-        assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.0-exp-c34ddeea1260\")"))
+        assertTrue(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.0-exp-80a6fbed752f\")"))
         assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.0-exp-000000000000\")"))
         assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.38\")"))
         assertFalse(usesCompactUpdater("implementation(\"dev.n2k02:updater:0.1.+\")"))
