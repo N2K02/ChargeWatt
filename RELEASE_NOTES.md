@@ -1,9 +1,7 @@
 ## Experimental
-- Improved: Verified lightweight Rust update networking replaces the full network engine and obsolete automatic updater code.
-- Changed: App controls and selected navigation use shared system accent colors.
-- Added: System widget appearance follows the phone by default when no style has been selected.
-- Improved: The default widget adapts its colors without changing the chosen Dark, Transparent or Compact styles.
-- Improved: Update status and error panels use neutral surfaces with readable system-colored controls.
+- Improved: Rust widget comparisons reject current and power unit changes before rounding work.
+- Improved: Voltage and temperature comparisons run only when the primary reading can still be reused.
+- Added: Regression tests for unit boundaries, missing readings and small changes.
 
 ## Stable
 - Improved: Adaptive refresh and charger-specific learning use the Rust battery engine.

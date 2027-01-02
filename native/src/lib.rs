@@ -114,6 +114,25 @@ fn same_number(a:f64,b:f64,scale:f64)->bool {
 fn current_bucket(value:f64)->i32{let v=value.abs();if v>=10000.{2}else if v>=1000.{1}else{0}}
 fn power_bucket(value:f64)->i32{let v=value.abs();if v>=100.{2}else if v>=10.{1}else{0}}
 fn widget_equiv(old_ma:f64,new_ma:f64,old_w:f64,new_w:f64,old_v:f64,new_v:f64,old_t:f64,new_t:f64)->bool{
+    // A unit transition always changes the visible label. Reject before
+    // calculating rounded buckets, voltage or temperature equivalence.
+    let m=current_bucket(old_ma);
+    if m!=current_bucket(new_ma){return false;}
+    let w=power_bucket(old_w);
+    if w!=power_bucket(new_w){return false;}
+    // Signed accessibility still requires whole mA and two decimal W.
+    if !same_number(old_ma,new_ma,1.)||!same_number(old_w,new_w,100.){return false;}
+    // Current's alternate A text divides by 1000 before formatting, so check it separately.
+    let ma_ok=match m {1=>same_number(old_ma/1000.,new_ma/1000.,100.),2=>same_number(old_ma/1000.,new_ma/1000.,10.),_=>true};
+    let w_ok=match w {1=>same_number(old_w,new_w,10.),2=>same_number(old_w,new_w,1.),_=>true};
+    ma_ok&&w_ok&&same_number(old_v,new_v,100.)&&same_number(old_t,new_t,1.)
+}
+#[unsafe(no_mangle)]pub extern "C" fn widget_visual_equivalent(a:f64,b:f64,c:f64,d:f64,e:f64,f:f64,g:f64,h:f64)->i32{
+    i32::from(widget_equiv(a,b,c,d,e,f,g,h))
+}
+#[cfg(test)]mod widget_equivalence_tests{
+    use super::*;
+    fn reference_widget_equiv(old_ma:f64,new_ma:f64,old_w:f64,new_w:f64,old_v:f64,new_v:f64,old_t:f64,new_t:f64)->bool{
     // Signed accessibility uses whole mA and two decimal W regardless of the selected primary unit.
     if !same_number(old_ma,new_ma,1.)||!same_number(old_w,new_w,100.)||
        !same_number(old_v,new_v,100.)||!same_number(old_t,new_t,1.){return false;}
@@ -125,11 +144,28 @@ fn widget_equiv(old_ma:f64,new_ma:f64,old_w:f64,new_w:f64,old_v:f64,new_v:f64,ol
     let w_ok=match w {1=>same_number(old_w,new_w,10.),2=>same_number(old_w,new_w,1.),_=>true};
     ma_ok&&w_ok
 }
-#[unsafe(no_mangle)]pub extern "C" fn widget_visual_equivalent(a:f64,b:f64,c:f64,d:f64,e:f64,f:f64,g:f64,h:f64)->i32{
-    i32::from(widget_equiv(a,b,c,d,e,f,g,h))
-}
-#[cfg(test)]mod widget_equivalence_tests{
-    use super::*;
+
+    #[test]fn early_unit_rejection_preserves_conservative_cache_results(){
+        let edges=[f64::NAN,f64::INFINITY,f64::NEG_INFINITY,-0.0,0.0,-0.001,0.001,
+            -10000.,-9999.999,-1000.,-999.999,999.499,999.5,999.999,1000.,1000.001,9999.999,10000.];
+        let powers=[f64::NAN,f64::INFINITY,-0.0,0.0,-10.,-9.999,9.999,10.,99.999,100.];
+        for &a in &edges {for &b in &edges {for &c in &powers {for &d in &powers {
+            assert_eq!(widget_equiv(a,b,c,d,5.,5.001,30.,30.01),
+                reference_widget_equiv(a,b,c,d,5.,5.001,30.,30.01));
+        }}}}
+        let mut seed=47u64;
+        for _ in 0..4096 {
+            let mut values=[0.;8];
+            for x in &mut values {
+                seed=seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                *x=((seed>>32) as i32) as f64/100000.;
+            }
+            let [a,b,c,d,e,f,g,h]=values;
+            assert_eq!(widget_equiv(a,b,c,d,e,f,g,h),reference_widget_equiv(a,b,c,d,e,f,g,h));
+            assert_eq!(widget_equiv(a,a+0.00001,c,c+0.00001,e,e+0.00001,g,g+0.00001),
+                reference_widget_equiv(a,a+0.00001,c,c+0.00001,e,e+0.00001,g,g+0.00001));
+        }
+    }
     #[test]fn stable_jitter_and_missing_values(){
         assert!(widget_equiv(900.,900.01,4.5,4.5001,5.,5.001,30.,30.01));
         assert!(widget_equiv(f64::NAN,f64::NAN,4.5,4.501,5.,5.001,30.,30.01));
