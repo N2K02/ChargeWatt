@@ -1,6 +1,5 @@
 package dev.n2k02.chargewatt
 
-import android.content.Intent
 import java.io.File
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -19,21 +18,54 @@ class WidgetScreenGateTest {
 
     @Test fun samplingWaitsForTheScreenAndThenReportsThatItWoke() = runBlocking {
         val gate = WidgetScreenGate()
-        gate.onAction(Intent.ACTION_SCREEN_OFF)
+        gate.set(false)
         val waiting = async(start = CoroutineStart.UNDISPATCHED) { gate.awaitOn() }
         assertFalse(waiting.isCompleted)
-        gate.onAction(Intent.ACTION_BATTERY_CHANGED)
+        gate.setActivityResumed(true)
+        gate.set(true)
         assertFalse(waiting.isCompleted)
-        gate.onAction(Intent.ACTION_SCREEN_ON)
+        gate.setActivityResumed(false)
+        gate.set(true)
         assertTrue(withTimeout(1_000) { waiting.await() })
     }
 
     @Test fun intervalEndsEarlyWhenTheScreenTurnsOff() = runBlocking {
         val gate = WidgetScreenGate()
         val sleeping = async(start = CoroutineStart.UNDISPATCHED) { gate.sleep(60_000) }
-        gate.onAction(Intent.ACTION_SCREEN_OFF)
+        gate.set(false)
         withTimeout(1_000) { sleeping.await() }
         assertEquals(Unit, withTimeout(1_000) { gate.sleep(60_000) })
+    }
+
+    @Test fun visibleActivityOwnsSamplingWithoutPeriodicWakeAndHomeReturnsIt() = runBlocking {
+        val gate = WidgetScreenGate()
+        gate.setActivityResumed(true)
+        var blocked = 0
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { gate.awaitOn { blocked++ } }
+        assertEquals(1, blocked)
+        assertFalse(waiting.isCompleted)
+        // Several screen/owner changes still cannot release a false gate.
+        gate.set(false)
+        gate.setActivityResumed(false)
+        assertFalse(waiting.isCompleted)
+        gate.setActivityResumed(true)
+        gate.set(true)
+        assertFalse(waiting.isCompleted)
+        gate.setActivityResumed(false)
+        assertTrue(withTimeout(1000) { waiting.await() })
+        assertTrue(gate.maySample)
+        assertEquals(1, blocked)
+    }
+
+    @Test fun resumedActivityInterruptsThePendingWidgetInterval() = runBlocking {
+        val gate = WidgetScreenGate()
+        val sleeping = async(start = CoroutineStart.UNDISPATCHED) { gate.sleep(60_000) }
+        gate.setActivityResumed(true)
+        withTimeout(1_000) { sleeping.await() }
+        val waiting = async(start = CoroutineStart.UNDISPATCHED) { gate.awaitOn() }
+        assertFalse(waiting.isCompleted)
+        gate.setActivityResumed(false)
+        assertTrue(withTimeout(1_000) { waiting.await() })
     }
 
     @Test fun serviceListensForTheScreenAndRefreshesOnWake() {
@@ -42,7 +74,8 @@ class WidgetScreenGateTest {
             .first { it.isFile }.readText()
         assertTrue(service.contains("addAction(Intent.ACTION_SCREEN_ON)"))
         assertTrue(service.contains("addAction(Intent.ACTION_SCREEN_OFF)"))
-        assertTrue(service.contains("val woke = screen.awaitOn()"))
+        assertTrue(service.contains("val woke = screen.awaitOn"))
+        assertTrue(service.contains("if (!screen.maySample) continue"))
         assertTrue(service.contains("force = woke"))
     }
 }

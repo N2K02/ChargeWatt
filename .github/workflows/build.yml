@@ -11,8 +11,13 @@ on:
         description: "Stable version such as 1.0; leave empty to increment"
         required: false
         default: ""
+      emulator_smoke:
+        description: 'Run optional emulator smoke tests (artifact only, no release)'
+        type: boolean
+        required: false
+        default: false
 concurrency:
-  group: "${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || 'main' }}"
+  group: "${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && inputs.emulator_smoke && format('smoke-{0}', github.ref)) || 'main' }}"
   cancel-in-progress: true
 env:
   GH_TOKEN: ${{ github.token }}
@@ -53,7 +58,8 @@ jobs:
           last=$(git tag -l 'v[0-9]*' | sed -nE 's/^v([0-9]+[.][0-9])$/\1/p' | sort -V | tail -1 || true)
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             version="${last:-1.0}"
-            suffix="-experimental.$GITHUB_RUN_NUMBER"
+            # The standardized resolver defines the visible sequence before Gradle.
+            suffix=""
             apk="$APP-PR-${{ github.event.pull_request.number }}-${BUILD_COMMIT:0:7}"
           else
             if [ -n "$REQUESTED" ]; then version="$REQUESTED"
@@ -70,7 +76,7 @@ jobs:
           fi
           [[ "$version" =~ ^[0-9]+\.[0-9]$ ]] || { echo "::error::Bad version $version"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "SUFFIX=$suffix" >> "$GITHUB_ENV"
+          echo "VERSION_SUFFIX=$suffix" >> "$GITHUB_ENV"
           VERSION_CODE=$(python3 .github/scripts/version_code.py "$GITHUB_REPOSITORY" "$GITHUB_RUN_NUMBER")
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "APK_NAME=$apk" >> "$GITHUB_ENV"
@@ -84,33 +90,31 @@ jobs:
           set -euo pipefail
           python3 .github/scripts/experimental_naming.py --self-test
           python3 .github/scripts/experimental_naming.py "$GITHUB_REPOSITORY" "$APP" "$GITHUB_RUN_NUMBER" "$PR_NUMBER"
-      - name: Generate commit changelog for updater
-        env:
-          PR_BASE_SHA: "${{ github.event.pull_request.base.sha }}"
+      - name: Generate curated release notes for updater
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$PR_BASE_SHA" ]; then
-            range="$PR_BASE_SHA..HEAD"
-          else
-            previous=$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || true)
-            if [ -n "$previous" ]; then range="$previous..HEAD"
-            else range="HEAD"; fi
-          fi
-          if [ "$range" = HEAD ]; then
-            git log -n 30 --pretty=format:'- %s' HEAD > release-notes.md
-          else
-            git log -n 30 --pretty=format:'- %s' "$range" > release-notes.md
-          fi
-          if [ ! -s release-notes.md ]; then echo '- Maintenance and improvements' > release-notes.md; fi
-          printf '\nVersion code: %s\n' "$VERSION_CODE" >> release-notes.md
+          channel=Stable
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then channel=Experimental; fi
+          changes=$(python3 .github/scripts/release_notes.py RELEASE_NOTES.md "$channel")
+          {
+            echo "## $APP $VERSION$VERSION_SUFFIX"
+            echo "Version code: $VERSION_CODE"
+            echo
+            echo "### What's new"
+            echo "$changes"
+            echo
+            echo "### Install"
+            echo "Download the signed APK below and install it on your Android device."
+          } > release-notes.md
           cat release-notes.md
       - name: Test, lint, build
         env:
           N2K02_PACKAGES_TOKEN: "${{ secrets.N2K02_PACKAGES_TOKEN }}"
         run: |
           set -euo pipefail
+          bash .github/scripts/release-version-contract.sh expected
           gradle --no-daemon testDebugUnitTest lintDebug assembleRelease \
-            -PappVersion="$VERSION" -PappVersionCode="$VERSION_CODE" -PappVersionSuffix="$SUFFIX"
+            -PappVersion="$VERSION" -PappVersionCode="$VERSION_CODE" -PappVersionSuffix="$VERSION_SUFFIX"
       - name: Verify WorkManager public constructor exists in minified APK
         run: python3 scripts/verify_release_workmanager.py app/build/outputs/apk/release/app-release-unsigned.apk
       - name: Sign stable and experimental with the same key
@@ -142,12 +146,16 @@ jobs:
             --out "$APK_NAME.apk" "app/build/outputs/apk/release/app-release-unsigned.apk"
           "$BT/apksigner" verify --print-certs "$APK_NAME.apk"
           rm -rf "$K"
+          BADGING=$("$BT/aapt2" dump badging "$APK_NAME.apk")
+          bash .github/scripts/release-version-contract.sh verify "$BADGING"
       - name: Enable KVM for startup smoke test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Launch release-signed APK on Android emulator
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -157,7 +165,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/verify_startup_emulator.sh
       - name: Keep the page screenshots
-        if: always()
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         uses: actions/upload-artifact@v7
         with:
           name: ui-tour
@@ -165,7 +173,7 @@ jobs:
           path: ui-tour/
           if-no-files-found: ignore
       - name: Preserve emulator crash log when startup fails
-        if: failure()
+        if: ${{ failure() && github.event_name == 'workflow_dispatch' && inputs.emulator_smoke }}
         uses: actions/upload-artifact@v7
         with:
           name: chargewatt-startup-crash-log
@@ -179,6 +187,7 @@ jobs:
           path: "${{ env.APK_NAME }}.apk"
           if-no-files-found: error
       - name: Publish stable or experimental APK
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.emulator_smoke) }}
         env:
           GH_TOKEN: "${{ github.token }}"
           PR_NUMBER: "${{ github.event.pull_request.number }}"

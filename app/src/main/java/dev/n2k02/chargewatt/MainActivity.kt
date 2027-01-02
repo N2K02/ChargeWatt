@@ -30,6 +30,11 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import dev.n2k02.theme.N2K02Theme
+import dev.n2k02.theme.N2K02DashboardTheme
+import dev.n2k02.theme.N2K02SettingsGroup
+import dev.n2k02.theme.N2K02SettingsRow
+import dev.n2k02.theme.N2K02SettingsDivider
+import dev.n2k02.theme.N2K02SettingsToggleRow
 import dev.n2k02.updater.N2K02UpdateBadge
 import dev.n2k02.updater.N2K02UpdateBadgedIcon
 import dev.n2k02.updater.N2K02UpdateScreen
@@ -60,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private val latest = mutableStateOf<BatteryReading?>(null)
     private val insight = mutableStateOf<String?>(null)
     private val pace = RefreshPace()
+    private var nativePaceReported = false
     private var batteryReceiverRegistered = false
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -116,6 +122,7 @@ class MainActivity : ComponentActivity() {
         try {
             setContent {
               N2K02Theme {
+              N2K02DashboardTheme(coolDarkPalette = true) {
                 ChargeWattScreen(
                 reading = latest.value,
                 insight = insight.value,
@@ -139,6 +146,7 @@ class MainActivity : ComponentActivity() {
                     finishAndRemoveTask()
                 },
             )
+              }
               }
             }
         } catch (e: RuntimeException) {
@@ -181,15 +189,21 @@ class MainActivity : ComponentActivity() {
                             previousFailure = failure
                         }
                     }
-                    delay(pace.next(ChargeWattSettings.interval(this@MainActivity),
+                    val next = pace.next(ChargeWattSettings.interval(this@MainActivity),
                         ChargeWattSettings.automaticRefresh(this@MainActivity),
-                        ChargeInsights.batterySaver(this@MainActivity), latest.value) * 1000L)
+                        ChargeInsights.batterySaver(this@MainActivity), latest.value)
+                    if (!nativePaceReported && pace.nativeApplied) {
+                        nativePaceReported = true
+                        Log.i(TAG, "Native refresh policy active")
+                    }
+                    delay(next * 1000L)
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ChargeWattScreen(
     reading: BatteryReading?,
@@ -212,9 +226,9 @@ private fun ChargeWattScreen(
     val updaterStatus by ChargeWattUpdater.controller.status.collectAsState()
     val experimentalEnabled by ChargeWattUpdater.experimentalEnabled.collectAsState()
     val navigationColors = NavigationBarItemDefaults.colors(
-        selectedIconColor = ChargeWattPalette.Charging,
-        selectedTextColor = ChargeWattPalette.Charging,
-        indicatorColor = ChargeWattPalette.Charging.copy(alpha = .17f)
+        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+        indicatorColor = MaterialTheme.colorScheme.secondaryContainer
     )
     // Same shared Material 3 Expressive theme as mRadio (setContent wrapper).
         Scaffold(
@@ -239,7 +253,7 @@ private fun ChargeWattScreen(
                                     "Updates" -> Icons.Default.SystemUpdate
                                     else -> Icons.Default.Home
                                 },
-                                contentDescription = null, tint = ChargeWattPalette.Charging,
+                                contentDescription = null, tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp)
                             )
                             Text(
@@ -277,7 +291,7 @@ private fun ChargeWattScreen(
                 Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.navigationBarsPadding()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp) {
                     NavigationBarItem(
                         selected = page == "Home",
                         onClick = { page = "Home" },
@@ -308,8 +322,8 @@ private fun ChargeWattScreen(
         ) { pad ->
             Column(
                 Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = if (page == "Settings" || page == "Widget" || page == "Startup") 12.dp else 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(if (page == "Settings" || page == "Widget" || page == "Startup") 4.dp else 12.dp)
             ) {
                 when (page) {
                     "Home" -> {
@@ -317,70 +331,71 @@ private fun ChargeWattScreen(
                             interval = interval, automatic = automatic, insight = insight, onDetails = { page = "Details" })
                     }
                     "Settings" -> {
-                        SettingsMenuRow(
-                            "Widget display", "Theme, border, power units and refresh interval",
-                            Icons.Default.Tune
-                        ) { page = "Widget" }
-                        SettingsMenuRow(
-                            "Start on boot", if (startOnBoot) "Widget service starts after phone restart" else "Start the widget service manually after restart",
-                            Icons.Default.RestartAlt,
-                        ) { page = "Startup" }
-                        SettingsMenuRow(
-                            "Battery details", "Current, voltage, health and cycle count",
-                            Icons.Default.Info
-                        ) { page = "Details" }
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-                        SettingsMenuRow(
-                            "About & updates", "App version and update checks",
-                            Icons.Default.SystemUpdate,
-                            trailing = { N2K02UpdateBadge(updaterStatus) },
-                        ) { page = "Updates" }
+                        N2K02SettingsGroup(title = "General") {
+                            N2K02SettingsRow(title = "Widget display", icon = Icons.Default.Tune,
+                                subtitle = "Theme, border, power units and refresh interval", onClick = { page = "Widget" })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Start on boot", icon = Icons.Default.RestartAlt,
+                                subtitle = if (startOnBoot) "Widget service starts after phone restart" else "Start the widget service manually after restart",
+                                onClick = { page = "Startup" })
+                            N2K02SettingsDivider()
+                            N2K02SettingsRow(title = "Battery details", icon = Icons.Default.Info,
+                                subtitle = "Current, voltage, health and cycle count", onClick = { page = "Details" })
+                        }
+                        N2K02SettingsGroup(title = "App") {
+                            N2K02SettingsRow(title = "About & updates", icon = Icons.Default.SystemUpdate,
+                                subtitle = "App version and update checks",
+                                trailing = { N2K02UpdateBadge(updaterStatus) }, onClick = { page = "Updates" })
+                        }
                     }
                     "Widget" -> {
-                        ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    FilterChip(
-                                        selected = theme == "dark", onClick = {
-                                            theme = "dark"; ChargeWattSettings.setTheme(context, theme); onRefresh()
-                                        }, label = { Text("Dark") }
-                                    )
-                                    FilterChip(
-                                        selected = theme == "transparent", onClick = {
-                                            theme = "transparent"; ChargeWattSettings.setTheme(context, theme); onRefresh()
-                                        }, label = { Text("Transparent") }
-                                    )
-                                    FilterChip(
-                                        selected = theme == "compact", onClick = {
-                                            theme = "compact"; ChargeWattSettings.setTheme(context, theme); onRefresh()
-                                        }, label = { Text("Compact") }
-                                    )
-                                }
-                                ListItem(
-                                    headlineContent = { Text("Widget border") },
-                                    supportingContent = { Text(if (showBorder) "Outline visible" else "Outline hidden") },
-                                    trailingContent = {
-                                        Switch(checked = showBorder, onCheckedChange = { enabled ->
-                                            showBorder = enabled
-                                            ChargeWattSettings.setShowBorder(context, enabled)
-                                            onRefresh()
-                                        })
-                                    }
-                                )
-                                HorizontalDivider()
-                                Text("Primary speed unit", style = MaterialTheme.typography.titleMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    FilterChip(selected = unit == "W", onClick = {
+                        N2K02SettingsGroup(title = "Appearance") {
+                            FlowRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(modifier = Modifier.heightIn(min = 48.dp),
+                                    selected = theme == "system", onClick = {
+                                        theme = "system"; ChargeWattSettings.setTheme(context, theme); onRefresh()
+                                    }, label = { Text("System") })
+                                FilterChip(modifier = Modifier.heightIn(min = 48.dp),
+                                    selected = theme == "dark", onClick = {
+                                        theme = "dark"; ChargeWattSettings.setTheme(context, theme); onRefresh()
+                                    }, label = { Text("Dark") })
+                                FilterChip(modifier = Modifier.heightIn(min = 48.dp),
+                                    selected = theme == "transparent", onClick = {
+                                        theme = "transparent"; ChargeWattSettings.setTheme(context, theme); onRefresh()
+                                    }, label = { Text("Transparent") })
+                                FilterChip(modifier = Modifier.heightIn(min = 48.dp),
+                                    selected = theme == "compact", onClick = {
+                                        theme = "compact"; ChargeWattSettings.setTheme(context, theme); onRefresh()
+                                    }, label = { Text("Compact") })
+                            }
+                            N2K02SettingsDivider()
+                            N2K02SettingsToggleRow(title = "Widget border", icon = Icons.Default.Tune,
+                                subtitle = if (showBorder) "Outline visible" else "Outline hidden",
+                                checked = showBorder, onCheckedChange = { enabled ->
+                                    showBorder = enabled
+                                    ChargeWattSettings.setShowBorder(context, enabled)
+                                    onRefresh()
+                                })
+                        }
+                        N2K02SettingsGroup(title = "Measurement") {
+                            N2K02SettingsRow(title = "Primary speed unit", icon = Icons.Default.BatteryChargingFull)
+                            FlowRow(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(modifier = Modifier.heightIn(min = 48.dp),
+                                    selected = unit == "W", onClick = {
                                         unit = "W"; ChargeWattSettings.setUnit(context, unit); onRefresh()
                                     }, label = { Text("Watt (W)") })
-                                    FilterChip(selected = unit == "mA", onClick = {
+                                FilterChip(modifier = Modifier.heightIn(min = 48.dp),
+                                    selected = unit == "mA", onClick = {
                                         unit = "mA"; ChargeWattSettings.setUnit(context, unit); onRefresh()
                                     }, label = { Text("Current (mA)") })
-                                }
-                                HorizontalDivider()
-                                Text("Widget refresh · " + interval + " second" + if (interval == 1) "" else "s",
-                                    style = MaterialTheme.typography.titleMedium)
+                            }
+                        }
+                        N2K02SettingsGroup(title = "Refresh") {
+                            N2K02SettingsRow(title = "Widget refresh · " + interval + " second" + if (interval == 1) "" else "s",
+                                icon = Icons.Default.RestartAlt)
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                                 Slider(
                                     value = interval.toFloat(),
                                     onValueChange = {
@@ -393,31 +408,25 @@ private fun ChargeWattScreen(
                                     Text("1 sec", style = MaterialTheme.typography.labelSmall)
                                     Text("10 sec", style = MaterialTheme.typography.labelSmall)
                                 }
-                                ListItem(
-                                    headlineContent = { Text("Automatic refresh") },
-                                    supportingContent = { Text("Slows down to save battery when readings are steady or battery saver is on") },
-                                    trailingContent = {
-                                        Switch(checked = automatic, onCheckedChange = { enabled ->
-                                            automatic = enabled
-                                            ChargeWattSettings.setAutomaticRefresh(context, enabled)
-                                        })
-                                    }
-                                )
-                                Text(
-                                    "Updates pause while the screen is off and resume as soon as it turns on. Android can still delay an update to save power.",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
                             }
+                            N2K02SettingsDivider()
+                            N2K02SettingsToggleRow(title = "Automatic refresh", icon = Icons.Default.RestartAlt,
+                                subtitle = "Slows down to save battery when readings are steady or battery saver is on",
+                                checked = automatic, onCheckedChange = { enabled ->
+                                    automatic = enabled
+                                    ChargeWattSettings.setAutomaticRefresh(context, enabled)
+                                })
                         }
+                        Text("Updates pause while the screen is off and resume as soon as it turns on. Android can still delay an update to save power.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
                     }
                     "Startup" -> {
-                        ElevatedCard(colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                            ListItem(
-                                headlineContent = { Text("Start on boot") },
-                                supportingContent = { Text("Resume widget updates after your phone restarts. Needs a chargeWatt widget on the Home screen.") },
-                                leadingContent = { Icon(Icons.Default.BatteryChargingFull, contentDescription = null) },
-                                trailingContent = { Switch(checked = startOnBoot, onCheckedChange = { startOnBoot = it; ChargeWattSettings.setStartOnBoot(context, it) }) },
-                            )
+                        N2K02SettingsGroup(title = "General") {
+                            N2K02SettingsToggleRow(title = "Start on boot", icon = Icons.Default.BatteryChargingFull,
+                                subtitle = "Resume widget updates after your phone restarts. Needs a chargeWatt widget on the Home screen.",
+                                checked = startOnBoot,
+                                onCheckedChange = { startOnBoot = it; ChargeWattSettings.setStartOnBoot(context, it) })
                         }
                     }
                     "Details" -> {
@@ -435,21 +444,3 @@ private fun ChargeWattScreen(
             }
         }
 }
-
-@Composable
-private fun SettingsMenuRow(
-    title: String, subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    trailing: @Composable (() -> Unit)? = null,
-    action: () -> Unit
-) {
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(subtitle) },
-        leadingContent = { Icon(icon, contentDescription = null) },
-        trailingContent = trailing,
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.background),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = action)
-    )
-}
-

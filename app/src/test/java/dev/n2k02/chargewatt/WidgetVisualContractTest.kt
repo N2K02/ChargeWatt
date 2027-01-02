@@ -19,7 +19,7 @@ class WidgetVisualContractTest {
     }
 
     @Test fun allWidgetStylesUseChargingIconAndRightAlignedBatteryMetadata() {
-        for (theme in listOf("dark", "transparent", "compact")) {
+        for (theme in listOf("dark", "transparent", "compact", "system")) {
             val root = xml("layout/widget_$theme.xml")
             assertEquals("LinearLayout", root.tagName)
             assertEquals("RemoteViews must use supported layout containers", 1, root.getElementsByTagName("RelativeLayout").length)
@@ -72,12 +72,26 @@ class WidgetVisualContractTest {
         assertTrue(source.contains("ChargeWattSettings.showBorder(context)"))
         assertTrue(source.contains("WidgetTextPolicy.temperature(value)"))
         assertTrue(source.contains("partiallyUpdateAppWidget"))
+        assertTrue(source.indexOf("manager.updateAppWidget(full.toIntArray(), views)") < source.indexOf("full.forEach { id -> lastFull[id] = now"))
+        assertTrue(source.indexOf("manager.partiallyUpdateAppWidget(partial.toIntArray(), views)") < source.indexOf("partial.forEach { id -> fingerprints[id] = visual"))
         assertFalse(source.contains("BitmapFactory"))
         assertFalse(source.contains("ObjectAnimator"))
     }
 
 
-    @Test fun borderIsEnabledByDefaultButCanBeDisabledAndAllThreeStylesAreSelectable() {
+    @Test fun systemWidgetUsesSharedRolesAndNoRasterBackground() {
+        val system = xml("layout/widget_system.xml")
+        assertEquals("24dp", (xml("drawable/widget_bg_system.xml").getElementsByTagName("corners").item(0) as Element).getAttribute("android:radius"))
+        assertEquals("@color/n2k02_surface_container",
+            (xml("drawable/widget_bg_system.xml").getElementsByTagName("solid").item(0) as Element).getAttribute("android:color"))
+        assertEquals("@color/n2k02_outline_variant",
+            (xml("drawable/widget_bg_system.xml").getElementsByTagName("stroke").item(0) as Element).getAttribute("android:color"))
+        assertEquals(0, xml("drawable/widget_bg_system_borderless.xml").getElementsByTagName("stroke").length)
+        val nodes = system.getElementsByTagName("TextView")
+        assertTrue((0 until nodes.length).all { (nodes.item(it) as Element).getAttribute("android:textColor").startsWith("@color/n2k02_") })
+    }
+
+    @Test fun borderIsEnabledByDefaultButCanBeDisabledAndExplicitAndSystemStylesAreSelectable() {
         val settings = listOf(File("src/main/java/dev/n2k02/chargewatt/BatteryReading.kt"),
             File("app/src/main/java/dev/n2k02/chargewatt/BatteryReading.kt")).first { it.isFile }.readText()
         val screen = listOf(File("src/main/java/dev/n2k02/chargewatt/MainActivity.kt"),
@@ -85,7 +99,9 @@ class WidgetVisualContractTest {
         assertTrue(settings.contains("getBoolean(KEY_BORDER, true)"))
         assertTrue(settings.contains("putBoolean(KEY_BORDER, value)"))
         assertTrue(screen.contains("theme == \"compact\""))
-        assertTrue(screen.contains("Text(\"Widget border\")"))
+        assertTrue(screen.contains("theme == \"system\""))
+        assertTrue(screen.contains("N2K02SettingsToggleRow(title = \"Widget border\""))
+        assertTrue(screen.contains("checked = showBorder, onCheckedChange = { enabled ->"))
         assertTrue(screen.contains("ChargeWattSettings.setShowBorder(context, enabled)"))
     }
 

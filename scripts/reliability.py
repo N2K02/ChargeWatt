@@ -110,22 +110,60 @@ def tap_target(pkg, label):
     raise AssertionError("missing control " + label)
 
 
+def capture_ui_failure(out, prefix):
+    """Best-effort diagnostics while the failed emulator state still exists."""
+    out = Path(out)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"Could not create UI failure evidence directory: {exc}", flush=True)
+        return
+    items = (
+        ("window.txt", lambda: shell("dumpsys window")),
+        ("activity.txt", lambda: shell("dumpsys activity activities")),
+        ("crash.txt", lambda: adb("logcat", "-b", "crash", "-d")),
+        ("logcat.txt", lambda: adb("logcat", "-d", "-v", "time")),
+    )
+    for name, collect in items:
+        try:
+            (out / f"{prefix}-{name}").write_text(collect())
+        except Exception as exc:
+            print(f"Could not capture {name}: {exc}", flush=True)
+    try:
+        screenshot(out, prefix)
+    except Exception as exc:
+        print(f"Could not capture UI failure screenshot: {exc}", flush=True)
+
+
 def ui_variant(pkg, out, label):
     """Actual dark/large-font screenshot and accessible named control, then restore settings."""
     out = Path(out)
     old_scale = shell("settings get system font_scale")
+    failed = False
     try:
+        wait(lambda: focus() == pkg, "activity not foreground before configuration change", 45)
         shell("cmd uimode night yes")
         shell("settings put system font_scale 1.3")
         time.sleep(5)
         wait(lambda: focus() == pkg, "activity left foreground after configuration change", 45)
         tap_target(pkg, label)  # Find, do not activate.
         screenshot(out, "dark-large-font")
+    except Exception:
+        failed = True
+        capture_ui_failure(out, "dark-large-font-failure")
+        raise
     finally:
-        shell("settings " + ("delete system font_scale" if old_scale == "null" else "put system font_scale " + old_scale))
-        shell("cmd uimode night no")
-        time.sleep(4)
-        wait(lambda: focus() == pkg, "activity did not return after restoring settings", 45)
+        try:
+            shell("settings " + ("delete system font_scale" if old_scale == "null" else "put system font_scale " + old_scale))
+            shell("cmd uimode night no")
+            time.sleep(4)
+            wait(lambda: focus() == pkg, "activity did not return after restoring settings", 45)
+        except Exception:
+            capture_ui_failure(out, "dark-large-font-restore-failure")
+            if not failed:
+                raise
+            # Preserve the actual initial failure and its pre-restore evidence.
+            print("Configuration restoration also failed; see separate restore evidence.", flush=True)
 
 
 def quit_app(pkg, out, services=(), jobs=(), point=None, wake_check=False):
@@ -176,3 +214,24 @@ if __name__ == "__main__":
         ui_variant(args.package, args.output, args.label)
     else:
         quit_app(args.package, args.output, args.service, args.job)
+
+
+def live_widget_bounds(nodes, temperature, package):
+    found=[]
+    for n in nodes:
+        desc=n.get("content-desc","")
+        # Actual production accessibility description: status, temperature,
+        # percentage, signed watts, signed mA, voltage. Never match an app icon.
+        expected=re.fullmatch(r"[^,]+, "+re.escape(str(temperature))+r"°, \d{1,3}%, [^,]+ W, [^,]+ mA, [^,]+ V",desc)
+        if not expected:continue
+        rid=n.get("resource-id","")
+        owner=n.get("package","")
+        if not (rid==package+":id/widget_root" or owner==package or owner in
+                ("com.google.android.apps.nexuslauncher","com.android.launcher3")):
+            continue
+        match=re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",n.get("bounds",""))
+        if match:
+            x1,y1,x2,y2=map(int,match.groups())
+            if x1<x2 and y1<y2:found.append((x1,y1,x2,y2))
+    distinct=set(found)
+    return next(iter(distinct)) if len(distinct)==1 else None

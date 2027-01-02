@@ -6,10 +6,12 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.SystemClock
 import android.util.Log
 import android.widget.RemoteViews
+import dev.n2k02.theme.N2K02PlatformPalette
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.Worker
@@ -17,6 +19,10 @@ import androidx.work.WorkerParameters
 import androidx.work.WorkManager
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
+import android.os.PowerManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Installed widget lifecycle owns its periodic fallback and sticky foreground sampler. */
 class ChargeWattWidget : AppWidgetProvider() {
@@ -64,8 +70,8 @@ class ChargeWattWidget : AppWidgetProvider() {
 /** Fallback work is only needed when neither the Activity nor widget service is sampling. */
 internal object WidgetSamplingPolicy {
     fun shouldSample(paused: Boolean, widgetsInstalled: Boolean,
-                     activityResumed: Boolean, serviceRunning: Boolean): Boolean =
-        !paused && widgetsInstalled && !activityResumed && !serviceRunning
+                     activityResumed: Boolean, serviceRunning: Boolean, interactive: Boolean = true): Boolean =
+        interactive && !paused && widgetsInstalled && !activityResumed && !serviceRunning
 }
 
 class ChargeWattWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -75,7 +81,8 @@ class ChargeWattWorker(context: Context, params: WorkerParameters) : Worker(cont
                 paused = WidgetRunState.isPaused(app),
                 widgetsInstalled = WidgetUpdater.widgetIds(app).isNotEmpty(),
                 activityResumed = WidgetPollingActivityState.resumed,
-                serviceRunning = WidgetPollingActivityState.serviceRunning)) {
+                serviceRunning = WidgetPollingActivityState.serviceRunning,
+                interactive = app.getSystemService(PowerManager::class.java)?.isInteractive != false)) {
             WidgetUpdater.refresh(app)
         }
         Result.success()
@@ -141,6 +148,57 @@ object WidgetTextPolicy {
         if (unit == "mA") power(reading.powerW) else current(reading.currentMa)
 }
 
+/** Exact visual/accessibility snapshot: one formatter pass, shared by every installed widget. */
+internal data class WidgetVisual(val primary: String, val secondary: String, val voltage: String,
+    val temperature: String, val level: String, val icon: WidgetChargeIcon,
+    val draining: Boolean, val description: String)
+
+/** The synchronized WidgetUpdater owns this one-entry cache. No timers, disk or global font state. */
+internal class WidgetVisualCache(private val useNative: Boolean = true) {
+    private var previous: BatteryReading? = null
+    private var previousUnit: String? = null
+    private var cached: WidgetVisual? = null
+
+    fun resolve(value: BatteryReading, unit: String): WidgetVisual {
+        val old = previous
+        val known = cached
+        if (old != null && known != null && unit == previousUnit && value.level == old.level &&
+            value.mode == old.mode && value.source == old.source) {
+            val exact = java.util.Objects.equals(value.currentMa, old.currentMa) &&
+                java.util.Objects.equals(value.powerW, old.powerW) &&
+                java.util.Objects.equals(value.voltageV, old.voltageV) &&
+                java.util.Objects.equals(value.temperatureC, old.temperatureC)
+            // The native gate only skips formatting when every visible and accessibility number
+            // provably stays in its old display bucket. Near boundaries, format normally.
+            val equivalent = !exact && useNative && NativeApp.AVAILABLE && try {
+                NativeApp.widgetEquivalent(number(old.currentMa), number(value.currentMa),
+                    number(old.powerW), number(value.powerW), number(old.voltageV), number(value.voltageV),
+                    number(old.temperatureC), number(value.temperatureC))
+            } catch (_: LinkageError) { false }
+            if (exact || equivalent) return known
+        }
+        val temperature = WidgetTextPolicy.temperature(value)
+        val level = WidgetTextPolicy.level(value)
+        val visual = WidgetVisual(WidgetTextPolicy.primary(value, unit), WidgetTextPolicy.secondary(value, unit),
+            WidgetTextPolicy.voltage(value.voltageV), temperature, level, WidgetTextPolicy.chargeIcon(value),
+            value.currentMa?.let { it < 0.0 } ?: (value.mode == ChargeMode.DISCHARGING),
+            "${value.statusText}, $temperature, $level, ${value.signedWatts}, ${value.signedCurrent}, ${value.voltageText}")
+        previous = value
+        previousUnit = unit
+        cached = visual
+        return visual
+    }
+
+    // NaN exclusively means missing to JNI; unsupported nonfinite real sensor values fail closed.
+    private fun number(value: Double?): Double = when {
+        value == null -> Double.NaN
+        value.isFinite() -> value
+        else -> Double.POSITIVE_INFINITY
+    }
+
+    fun clear() { previous = null; previousUnit = null; cached = null }
+}
+
 /** Pure policy for deciding when to use expensive full updates. */
 object WidgetUpdatePolicy {
     fun needsFull(force: Boolean, themeChanged: Boolean, lastFullAt: Long?, now: Long, maxAgeMs: Long = 60_000L): Boolean =
@@ -152,14 +210,43 @@ object WidgetUpdatePolicy {
  * that causes continual SharedPreferences disk writes and extra wakeups.
  */
 object WidgetUpdater {
+    private var paletteConfiguration: Configuration? = null
+    private var systemPalette: N2K02PlatformPalette? = null
+    private var systemPaletteKey = ""
+
+    // WidgetUpdater is synchronized already. Re-resolve only after a real
+    // configuration/wallpaper change, never on every battery sample.
+    @Synchronized fun invalidatePalette() {
+        paletteConfiguration = null
+        systemPalette = null
+        systemPaletteKey = ""
+    }
+    private fun palette(context: Context): N2K02PlatformPalette {
+        val configuration = context.resources.configuration
+        val cached = systemPalette
+        if (cached != null && paletteConfiguration == configuration) return cached
+        val result = N2K02PlatformPalette.resolve(context)
+        paletteConfiguration = Configuration(configuration)
+        systemPalette = result
+        systemPaletteKey = listOf(result.darkTheme, result.surfaceContainer, result.outlineVariant,
+            result.primary, result.onSurface, result.onSurfaceVariant).joinToString("|")
+        return result
+    }
+
     private const val WORK = "chargewatt-widget-fallback"
-    private val fingerprints = mutableMapOf<Int, String>()
+    private val fingerprints = mutableMapOf<Int, WidgetVisual>()
+    private val visualCache = WidgetVisualCache()
     private val themes = mutableMapOf<Int, String>()
     private val lastFull = mutableMapOf<Int, Long>()
     private var cachedWidgetIds: IntArray? = null
+    private val inventory = MutableStateFlow(0L)
+    internal val inventoryRevision: StateFlow<Long> = inventory.asStateFlow()
 
-    /** Widget-host inventory changes invalidate the cache; do not query Binder at 1Hz. */
-    @Synchronized fun invalidateWidgetIds() { cachedWidgetIds = null }
+    /** Widget-host inventory changes invalidate the cache and notify the visible add-widget card. */
+    @Synchronized fun invalidateWidgetIds() {
+        cachedWidgetIds = null
+        inventory.value++
+    }
     @Synchronized fun widgetIds(context: Context): IntArray {
         val cached = cachedWidgetIds
         if (cached != null) return cached.clone()
@@ -188,6 +275,8 @@ object WidgetUpdater {
     }
     @Synchronized fun clearAll() {
         fingerprints.clear()
+        visualCache.clear()
+        invalidatePalette()
         themes.clear()
         lastFull.clear()
     }
@@ -205,35 +294,37 @@ object WidgetUpdater {
         val unit = ChargeWattSettings.unit(context)
         val theme = ChargeWattSettings.theme(context)
         val showBorder = ChargeWattSettings.showBorder(context)
-        val styleKey = "$theme|border=$showBorder"
-        val fingerprint = value.fingerprint(unit, styleKey)
+        val roles = if (theme == "system") palette(context) else null
+        val styleKey = "$theme|border=$showBorder" + if (roles != null) "|$systemPaletteKey" else ""
+        val visual = visualCache.resolve(value, unit)
+        // Watch exact strings, icon, contrast and accessibility description. No
+        // formatter/RemoteViews allocation when readings provably render identically.
+        if (!force && ids.all { visual == fingerprints[it] && themes[it] == styleKey }) return value
         val now = SystemClock.elapsedRealtime()
         val full = mutableListOf<Int>()
         val partial = mutableListOf<Int>()
         for (id in ids) {
-            if (!force && fingerprint == fingerprints[id]) continue
+            if (!force && visual == fingerprints[id] && themes[id] == styleKey) continue
             if (WidgetUpdatePolicy.needsFull(force, themes[id] != styleKey, lastFull[id], now)) {
                 full.add(id)
-                lastFull[id] = now
             } else {
                 partial.add(id)
             }
-            fingerprints[id] = fingerprint
-            themes[id] = styleKey
         }
         if (full.isEmpty() && partial.isEmpty()) return value
         val layout = when (theme) {
+            "system" -> R.layout.widget_system
             "transparent" -> R.layout.widget_transparent
             "compact" -> R.layout.widget_compact
             else -> R.layout.widget_dark
         }
         val views = RemoteViews(context.packageName, layout)
-        views.setTextViewText(R.id.widget_value, WidgetTextPolicy.primary(value, unit))
-        views.setTextViewText(R.id.widget_sub, WidgetTextPolicy.secondary(value, unit))
-        views.setTextViewText(R.id.widget_voltage, WidgetTextPolicy.voltage(value.voltageV))
-        views.setTextViewText(R.id.widget_temperature, WidgetTextPolicy.temperature(value))
-        views.setTextViewText(R.id.widget_level, WidgetTextPolicy.level(value))
-        val icon = when (WidgetTextPolicy.chargeIcon(value)) {
+        views.setTextViewText(R.id.widget_value, visual.primary)
+        views.setTextViewText(R.id.widget_sub, visual.secondary)
+        views.setTextViewText(R.id.widget_voltage, visual.voltage)
+        views.setTextViewText(R.id.widget_temperature, visual.temperature)
+        views.setTextViewText(R.id.widget_level, visual.level)
+        val icon = when (visual.icon) {
             WidgetChargeIcon.AC -> R.drawable.ic_widget_ac
             WidgetChargeIcon.WIRELESS -> R.drawable.ic_widget_wireless
             WidgetChargeIcon.DISCHARGING -> R.drawable.ic_widget_discharging
@@ -241,7 +332,7 @@ object WidgetUpdater {
             WidgetChargeIcon.IDLE -> R.drawable.ic_widget_idle
         }
         views.setImageViewResource(R.id.widget_charge_icon, icon)
-        views.setContentDescription(R.id.widget_charge_icon, when (WidgetTextPolicy.chargeIcon(value)) {
+        views.setContentDescription(R.id.widget_charge_icon, when (visual.icon) {
             WidgetChargeIcon.AC -> "AC charging"
             WidgetChargeIcon.WIRELESS -> "Wireless Qi charging"
             WidgetChargeIcon.DISCHARGING -> "Discharging"
@@ -249,6 +340,8 @@ object WidgetUpdater {
             WidgetChargeIcon.IDLE -> "Not charging"
         })
         val background = when {
+            showBorder && theme == "system" -> R.drawable.widget_bg_system
+            !showBorder && theme == "system" -> R.drawable.widget_bg_system_borderless
             showBorder && theme == "transparent" -> R.drawable.widget_bg_transparent
             !showBorder && theme == "transparent" -> R.drawable.widget_bg_transparent_borderless
             showBorder && theme == "compact" -> R.drawable.widget_bg_compact
@@ -257,29 +350,44 @@ object WidgetUpdater {
             else -> R.drawable.widget_bg_dark_borderless
         }
         views.setInt(R.id.widget_root, "setBackgroundResource", background)
-        val draining = when {
-            value.currentMa != null -> value.currentMa < 0.0
-            else -> value.mode == ChargeMode.DISCHARGING
-        }
         // Contrast follows measured net battery flow, independent of plug type.
         // XML owns the glass background and icon assets; no bitmap composition.
-        views.setTextColor(R.id.widget_value,
-            context.getColor(if (draining) R.color.chargewatt_discharging else R.color.chargewatt_charging))
-        views.setContentDescription(
-            R.id.widget_root,
-            "${value.statusText}, ${WidgetTextPolicy.temperature(value)}, ${WidgetTextPolicy.level(value)}, " +
-                "${value.signedWatts}, ${value.signedCurrent}, ${value.voltageText}"
-        )
-        val open = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pending = PendingIntent.getActivity(
-            context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        // Only a full render needs the click action; partial updates remain text-only.
-        if (full.isNotEmpty()) views.setOnClickPendingIntent(R.id.widget_root, pending)
+        if (roles == null) {
+            views.setTextColor(R.id.widget_value,
+                context.getColor(if (visual.draining) R.color.chargewatt_discharging else R.color.chargewatt_charging))
+        } else {
+            views.setTextColor(R.id.widget_value, WidgetAppearancePolicy.flowColor(roles.darkTheme, visual.draining))
+            // Static role assignments only on full replacement (including a
+            // changed palette). Keep routine partial updates lean.
+            if (full.isNotEmpty()) {
+                views.setTextColor(R.id.widget_temperature, roles.onSurface)
+                views.setTextColor(R.id.widget_level, roles.onSurface)
+                views.setTextColor(R.id.widget_sub, roles.onSurface)
+                views.setTextColor(R.id.widget_voltage, roles.primary)
+            }
+            val iconColor = when (visual.icon) {
+                WidgetChargeIcon.DISCHARGING -> WidgetAppearancePolicy.flowColor(roles.darkTheme,true)
+                WidgetChargeIcon.IDLE -> roles.onSurfaceVariant
+                else -> WidgetAppearancePolicy.flowColor(roles.darkTheme,false)
+            }
+            views.setInt(R.id.widget_charge_icon, "setColorFilter", iconColor)
+        }
+        views.setContentDescription(R.id.widget_root, visual.description)
         val manager = AppWidgetManager.getInstance(context)
-        if (full.isNotEmpty()) manager.updateAppWidget(full.toIntArray(), views)
-        if (partial.isNotEmpty()) manager.partiallyUpdateAppWidget(partial.toIntArray(), views)
+        // A click PendingIntent and cache commit are needed only after a successful host update.
+        if (full.isNotEmpty()) {
+            val open = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            val pending = PendingIntent.getActivity(context, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            views.setOnClickPendingIntent(R.id.widget_root, pending)
+            manager.updateAppWidget(full.toIntArray(), views)
+            full.forEach { id -> lastFull[id] = now; fingerprints[id] = visual; themes[id] = styleKey }
+        }
+        if (partial.isNotEmpty()) {
+            manager.partiallyUpdateAppWidget(partial.toIntArray(), views)
+            partial.forEach { id -> fingerprints[id] = visual; themes[id] = styleKey }
+        }
         return value
     }
 }

@@ -15,7 +15,9 @@ class PerformanceContractTest {
         val manifest = read("AndroidManifest.xml")
         assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE"))
         assertTrue(manifest.contains("android.permission.FOREGROUND_SERVICE_SPECIAL_USE"))
-        assertFalse(manifest.contains("POST_NOTIFICATIONS"))
+        assertTrue(manifest.contains("android.permission.POST_NOTIFICATIONS\" tools:node=\"remove\""))
+        assertTrue(manifest.contains("moe.shizuku.manager.permission.API_V23\" tools:node=\"remove\""))
+        assertFalse(manifest.contains("android:name=\"rikka.shizuku.ShizukuProvider\""))
         assertFalse(manifest.contains("WAKE_LOCK"))
         assertTrue(manifest.contains("android:foregroundServiceType=\"specialUse\""))
         assertTrue(manifest.contains("PROPERTY_SPECIAL_USE_FGS_SUBTYPE"))
@@ -104,8 +106,11 @@ class PerformanceContractTest {
         assertTrue(ui.contains("navigationBarsPadding()"))
         assertTrue(ui.contains("onClick = { page = \"Settings\" }"))
         assertTrue(ui.contains("BackHandler(enabled = page != \"Home\")"))
-        assertTrue(ui.contains("SettingsMenuRow("))
-        assertTrue(ui.contains("ListItem("))
+        assertTrue(ui.contains("N2K02SettingsGroup(title = \"General\")"))
+        assertTrue(ui.contains("N2K02SettingsGroup(title = \"App\")"))
+        assertTrue(ui.contains("N2K02SettingsToggleRow(title = \"Widget border\""))
+        assertTrue(ui.contains("N2K02SettingsToggleRow(title = \"Automatic refresh\""))
+        assertTrue(ui.contains("N2K02SettingsRow("))
         assertFalse(ui.contains("page = \"Logs\""))
         assertFalse(ui.contains("\"Logs\" ->"))
         assertFalse(ui.contains("ChargingEventLog"))
@@ -125,15 +130,19 @@ class PerformanceContractTest {
         assertTrue(updater.contains("N2K02/ChargeWatt"))
         assertTrue(updater.contains("onHostResume(activity, installGuard)"))
     }
-    @Test fun bothDashboardsSharePaletteWithoutDuplicateHeaders() {
+    @Test fun bothDashboardsShareResponsiveThemeWithoutDuplicateHeaders() {
         val activity = read("java/dev/n2k02/chargewatt/MainActivity.kt")
         val ui = read("java/dev/n2k02/chargewatt/BatteryDashboard.kt")
         assertTrue(activity.contains("HomeDashboard("))
         assertTrue(activity.contains("BatteryDetailsDashboard("))
         assertTrue(ui.contains("ChargeWattHero("))
-        assertTrue(ui.contains("SectionTitle(\"Electrical\""))
-        assertTrue(ui.contains("SectionTitle(\"Battery information\""))
-        assertTrue(ui.contains("ChargeWattPalette"))
+        assertTrue(ui.contains("N2K02DashboardSectionHeader(\"Electrical\""))
+        assertTrue(ui.contains("N2K02DashboardSectionHeader(\"Battery information\""))
+        assertTrue(activity.contains("N2K02DashboardTheme(coolDarkPalette = true)"))
+        assertTrue(ui.contains("N2K02DashboardMetricGrid("))
+        assertTrue(ui.contains("LocalDensity.current.fontScale >= 1.3f"))
+        assertFalse(ui.contains("Brush.linearGradient"))
+        assertFalse(ui.substringAfter("internal fun BatteryDetailsDashboard").contains("ChargeWattHero("))
         assertFalse(ui.contains("NavigationBar("))
         assertFalse(ui.contains("ChargingEventLog"))
         val widget = read("java/dev/n2k02/chargewatt/WidgetReceiver.kt")
@@ -146,5 +155,24 @@ class PerformanceContractTest {
         assertTrue(provider.contains("android:targetCellWidth=\"1\""))
         assertTrue(provider.contains("android:targetCellHeight=\"1\""))
         assertTrue(provider.contains("android:resizeMode=\"none\""))
+    }
+
+    @Test fun sharedDashboardUsesVerifiedThemeArtifact() {
+        val gradle = listOf(File("app/build.gradle.kts"), File("build.gradle.kts"))
+            .first { it.isFile }.readText()
+        assertTrue(gradle.contains("0.1.0-exp-bbf520932885"))
+        assertTrue(gradle.contains("strictly(themeVersion)"))
+        assertTrue(gradle.contains("dcb9757972cdc9c35683446157456371b9269a3ceb307e1c4f830e2b3878b812"))
+        assertTrue(gradle.contains("Triple(\"theme\", themeVersion, verifiedThemeSha256)"))
+    }
+    @Test fun darkDashboardReservesStateColorForBadgeAndKeepsSystemLight() {
+        val dashboard = read("java/dev/n2k02/chargewatt/BatteryDashboard.kt")
+        val activity = read("java/dev/n2k02/chargewatt/MainActivity.kt")
+        assertTrue(dashboard.contains("val neutralDark = MaterialTheme.colorScheme.background.luminance() < 0.5f"))
+        assertTrue(dashboard.contains("val ringColor = if (neutralDark) MaterialTheme.colorScheme.primary else accent"))
+        assertTrue(dashboard.contains("val readingColor = if (neutralDark) MaterialTheme.colorScheme.onSurface else accent"))
+        assertTrue(dashboard.contains("statusTone = tone"))
+        assertTrue(activity.contains("NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer, tonalElevation = 0.dp)"))
+        assertTrue(activity.contains("indicatorColor = MaterialTheme.colorScheme.secondaryContainer"))
     }
 }

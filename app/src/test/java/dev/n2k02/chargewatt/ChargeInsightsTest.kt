@@ -100,4 +100,52 @@ class ChargeInsightsTest {
         assertNull(reading(5.0).copy(timeLeftMs = 7_200_000).timeLeftText)
         assertNull(reading(-2.0, mode = ChargeMode.DISCHARGING).timeLeftText)
     }
+
+    @Test fun pausedOrInvalidSampleCannotCompleteAnOldWarning() {
+        val bench = Bench()
+        bench.minutes(30, reading(14.0))
+        assertNull(bench.minutes(1, reading(4.0)))
+        bench.now += 180_000
+        assertNull(bench.learner.observe(reading(4.0), bench.now))
+        assertNull(bench.minutes(1, reading(4.0)))
+        assertNull(bench.learner.observe(reading(Double.NaN), bench.now+1_000))
+        assertNull(bench.learner.observe(reading(4.0), bench.now+2_000))
+        assertEquals(UsualPower(), UsualPower.decode("2147483647;10"))
+    }
+    @Test fun fullNativeAccumulatorMatchesFallbackAcrossChargerAndClockChanges() {
+        if (java.lang.Boolean.getBoolean("n2k02.native.required")) assertTrue(NativeApp.AVAILABLE)
+        val a = mutableMapOf<String, String>()
+        val b = mutableMapOf<String, String>()
+        val native = ChargeLearner({ a[it] }, { k,v -> a[k]=v })
+        val kotlin = ChargeLearner({ b[it] }, { k,v -> b[k]=v }, useNative = false)
+        val rng = java.util.Random(42)
+        var now = 0L
+        repeat(6000) { i ->
+            now += when { i % 191 == 0 -> 120_000L; i % 149 == 0 -> -90_000L; else -> rng.nextInt(2000).toLong() }
+            val source = if (i % 1800 < 1600) PowerSource.USB else PowerSource.AC
+            val watts = if (i % 83 == 0) Double.NaN else if (i % 3600 < 2400) 14.0 else 4.0
+            val sample = reading(watts, source = source, mode = if (i % 701 == 0) ChargeMode.DISCHARGING else ChargeMode.CHARGING)
+            assertEquals(kotlin.observe(sample, now), native.observe(sample, now))
+            assertEquals(b, a)
+        }
+    }
+    @Test fun nativePaceAndClassificationMatchPortable() {
+        if (java.lang.Boolean.getBoolean("n2k02.native.required")) assertTrue(NativeApp.AVAILABLE)
+        val a=RefreshPace()
+        val b=RefreshPace(false)
+        val rng=java.util.Random(431)
+        repeat(20000) { i ->
+            val sample=reading(if(i%71==0) Double.NaN else if(i%31==0) 12.0 else 10.0,
+                source=PowerSource.entries[(i/100)%PowerSource.entries.size],
+                mode=ChargeMode.entries[(i/200)%ChargeMode.entries.size],
+                temp=if(i%83==0) 42.0 else 25.0).copy(level=if(i%97==0) null else (i/20)%101,
+                powerW=if(i%101==0) null else if(i%71==0) Double.NaN else if(i%31==0) 12.0 else 10.0)
+            val saved=1+rng.nextInt(10)
+            val auto=i%43!=0
+            val saver=i%53==0
+            assertEquals(b.next(saved,auto,saver,sample.takeUnless { i%109==0 }),a.next(saved,auto,saver,sample.takeUnless { i%109==0 }))
+            assertEquals(ChargeLearner.bucketOf(sample,false),ChargeLearner.bucketOf(sample))
+            assertEquals(insightFor(sample,"learned",false),insightFor(sample,"learned"))
+        }
+    }
 }
