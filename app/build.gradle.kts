@@ -10,9 +10,7 @@ val appVersionCode = (findProperty("appVersionCode") as String?)?.toIntOrNull()
     ?: appVersion.split(".").let { it[0].toInt() * 10 + it[1].toInt() }
 val appVersionSuffix = (findProperty("appVersionSuffix") as String?) ?: ""
 android {
-    // Only the exact external automatic-updater notification lint finding.
-    // Manual-only host; the manifest intentionally removes POST_NOTIFICATIONS.
-    lint { baseline = file("lint-baseline.xml") }
+    // Manual-only updater no longer ships the automatic notification code.
     ndkVersion = "28.2.13676358"
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/nativeAppJni").get().asFile)
     namespace = "dev.n2k02.chargewatt"
@@ -47,7 +45,7 @@ configurations.configureEach {
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("dev.n2k02:theme:$themeVersion") { version { strictly(themeVersion) } }
-    implementation("dev.n2k02:updater:0.1.0-exp-11a68d0c2f74") { version { strictly("0.1.0-exp-11a68d0c2f74") } }
+    implementation("dev.n2k02:updater:0.1.0-exp-3de2e7f2c331") { version { strictly("0.1.0-exp-3de2e7f2c331") } }
     implementation("androidx.compose.material3:material3:1.6.0-alpha03")
     implementation("androidx.compose.material:material-icons-extended:1.7.8")
     implementation("androidx.activity:activity-compose:1.13.1")
@@ -61,8 +59,8 @@ tasks.register("verifySharedLibraries") {
     doLast {
         val modules = configurations.getByName("implementation").dependencies
             .filter { it.group == "dev.n2k02" }.associate { it.name to it.version }
-        check(modules["theme"] == themeVersion && modules["updater"] == "0.1.0-exp-11a68d0c2f74") {
-            "Use approved theme $themeVersion and updater 0.1.0-exp-11a68d0c2f74"
+        check(modules["theme"] == themeVersion && modules["updater"] == "0.1.0-exp-3de2e7f2c331") {
+            "Use approved theme $themeVersion and updater 0.1.0-exp-3de2e7f2c331"
         }
     }
 }
@@ -82,8 +80,8 @@ val verifyComposeMaterial3RuntimeAbi by tasks.registering {
                 .mapNotNull { it.moduleVersion }
             val shared = selected.filter { it.group == "dev.n2k02" && it.name in setOf("theme", "updater") }
                 .associate { it.name to it.version }
-            check(shared == mapOf("theme" to themeVersion, "updater" to "0.1.0-exp-11a68d0c2f74")) {
-                "$name resolved shared packages $shared; expected published theme $themeVersion and updater 0.1.0-exp-11a68d0c2f74."
+            check(shared == mapOf("theme" to themeVersion, "updater" to "0.1.0-exp-3de2e7f2c331")) {
+                "$name resolved shared packages $shared; expected published theme $themeVersion and updater 0.1.0-exp-3de2e7f2c331."
             }
             val versions = selected.filter { it.group == "androidx.compose.material3" && it.name in setOf("material3", "material3-android") }
             check(versions.any { it.name == "material3" } && versions.all { it.version == expected }) {
@@ -99,17 +97,26 @@ tasks.matching { it.name == "preBuild" || it.name == "check" }.configureEach {
 // Immutable artifacts verified by the shared updater/core publication and independent readback.
 // Check original AAR bytes, not an AGP-transformed classes JAR, and enforce the resolved runtime graph.
 val verifiedThemeSha256 = "dcb9757972cdc9c35683446157456371b9269a3ceb307e1c4f830e2b3878b812"
-val verifiedUpdaterVersion = "0.1.0-exp-11a68d0c2f74"
-val verifiedUpdaterSha256 = "163ef0ec28efa79f458cea2901d2da613fb25ce2d61aad7d2fc956963621f698"
-val verifiedNetworkCoreVersion = "0.1.0-exp-0da0bf8b156e"
-val verifiedNetworkCoreSha256 = "274d5549e4918b3be87618b368bcd51a68c9b189e5e4a87ead7b5eaf1c52bcb7"
+val verifiedUpdaterVersion = "0.1.0-exp-3de2e7f2c331"
+val verifiedUpdaterSha256 = "e43e422e92539bf870eb2dd0bd4e2c20a121e082e5e4bb79f49e06c5e6b4451f"
+val verifiedNetworkCoreVersion = "0.1.0-exp-504f687a4a62"
+val verifiedNetworkCoreSha256 = "298842d3409e41eabb88a9b21e39bf59fed641d81588f48f4f8a75f93d39d8ed"
+// ChargeWatt uses NetworkCore only for shared updater downloads.
+// Substitute only the exact published full edge. Reject mixed engines rather than
+// allowing packaging exclusions to conceal overlapping classes or native sonames.
+configurations.configureEach {
+    resolutionStrategy.dependencySubstitution {
+        substitute(module("dev.n2k02:networkcore:$verifiedNetworkCoreVersion"))
+            .using(module("dev.n2k02:networkcore-updater:$verifiedNetworkCoreVersion"))
+    }
+}
 val verifySharedUpdateArtifacts = tasks.register("verifySharedUpdateArtifacts") {
     group = "verification"
     doLast {
         val pins = listOf(
             Triple("theme", themeVersion, verifiedThemeSha256),
             Triple("updater", verifiedUpdaterVersion, verifiedUpdaterSha256),
-            Triple("networkcore", verifiedNetworkCoreVersion, verifiedNetworkCoreSha256),
+            Triple("networkcore-updater", verifiedNetworkCoreVersion, verifiedNetworkCoreSha256),
         )
         for ((artifact, version, expectedSha) in pins) {
             val dep = dependencies.create("dev.n2k02:$artifact:$version@aar")
@@ -125,12 +132,25 @@ val verifySharedUpdateArtifacts = tasks.register("verifySharedUpdateArtifacts") 
         }
         // NetworkCore is an updater implementation dependency: runtime presence is mandatory,
         // it is not required to leak into the consumer compile API.
-        for (name in listOf("debugRuntimeClasspath", "releaseRuntimeClasspath")) {
-            val selected = configurations.getByName(name).incoming.resolutionResult.allComponents
-                .mapNotNull { it.moduleVersion }.filter { it.group == "dev.n2k02" }
+        for (name in listOf("debugCompileClasspath", "debugRuntimeClasspath", "releaseCompileClasspath", "releaseRuntimeClasspath")) {
+            val graph = configurations.getByName(name).incoming.resolutionResult
+            val selected = graph.allComponents.mapNotNull { it.moduleVersion }.filter { it.group == "dev.n2k02" }
+            check(selected.none { it.name == "networkcore" }) { "$name contains the incompatible full NetworkCore" }
             for ((artifact, version, _) in pins) {
                 val versions = selected.filter { it.name == artifact }.map { it.version }.distinct()
-                check(versions == listOf(version)) { "$name resolved unverified dev.n2k02:$artifact $versions" }
+                check(versions == listOf(version) || (artifact == "networkcore-updater" && name.endsWith("CompileClasspath") && versions.isEmpty())) {
+                    "$name resolved unverified dev.n2k02:$artifact $versions"
+                }
+            }
+            if (name.endsWith("RuntimeClasspath")) {
+                val edges = graph.allDependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>()
+                    .filter { it.from.moduleVersion?.let { m -> m.group == "dev.n2k02" && m.name == "updater" } == true }
+                    .filter { (it.requested as? org.gradle.api.artifacts.component.ModuleComponentSelector)?.let { req ->
+                        req.group == "dev.n2k02" && req.module == "networkcore" && req.version == verifiedNetworkCoreVersion
+                    } == true }
+                check(edges.isNotEmpty() && edges.all { it.selected.moduleVersion?.let { m ->
+                    m.group == "dev.n2k02" && m.name == "networkcore-updater" && m.version == verifiedNetworkCoreVersion
+                } == true }) { "$name must substitute the exact published updater edge" }
             }
         }
     }

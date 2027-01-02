@@ -1,4 +1,5 @@
 ## Experimental
+- Improved: Verified lightweight Rust update networking replaces the full network engine and obsolete automatic updater code.
 - Changed: App controls and selected navigation use shared system accent colors.
 - Added: System widget appearance follows the phone by default when no style has been selected.
 - Improved: The default widget adapts its colors without changing the chosen Dark, Transparent or Compact styles.
