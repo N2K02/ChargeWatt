@@ -65,6 +65,7 @@ class PublicReleaseContract(unittest.TestCase):
         self.assertIn("298842d3409e41eabb88a9b21e39bf59fed641d81588f48f4f8a75f93d39d8ed", build)
         self.assertIn('dependsOn(verifySharedUpdateArtifacts)', build)
         self.assertIn('Triple("networkcore-updater", verifiedNetworkCoreVersion, verifiedNetworkCoreSha256)', build)
+        self.assertIn('if (artifact == "networkcore") includeModule("dev.n2k02", "networkcore-updater")', (ROOT / 'settings.gradle.kts').read_text())
         self.assertIn('check(selected.none { it.name == "networkcore" })', build)
         self.assertIn('isTransitive = false', build)
         self.assertIn('debugRuntimeClasspath', build)

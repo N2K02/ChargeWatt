@@ -11,7 +11,10 @@ dependencyResolutionManagement {
         name = "N2K02_$artifact"
         url = uri("https://maven.pkg.github.com/N2K02/$repo")
         credentials { username = "N2K02"; password = token }
-        content { includeModule("dev.n2k02", artifact) }
+        content {
+          includeModule("dev.n2k02", artifact)
+          if (artifact == "networkcore") includeModule("dev.n2k02", "networkcore-updater")
+        }
       }
     }
   }
